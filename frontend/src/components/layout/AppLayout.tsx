@@ -23,10 +23,10 @@ export function AppLayout() {
       <MobileNavigation open={mobileNavOpen} onClose={() => setMobileNavOpen(false)} />
 
       {/* Main Content */}
-      <div className="flex flex-1 flex-col overflow-hidden">
+      <div className="flex flex-1 flex-col min-w-0 overflow-hidden">
         <Topbar onMobileMenuOpen={() => setMobileNavOpen(true)} />
 
-        <main className="flex-1 overflow-y-auto">
+        <main className="flex-1 min-w-0 overflow-y-auto">
           <Outlet />
         </main>
       </div>

@@ -7,9 +7,13 @@ import { generateId } from '@/utils/helpers'
  * Get all projects.
  * In live mode, requests real projects from Django backend and returns [] if none exist.
  */
-export async function getProjects(): Promise<Project[]> {
+export async function getProjects(params?: { search?: string; environment?: string }): Promise<Project[]> {
   try {
-    const res = await apiClient.get<Project[]>('/projects/')
+    const queryParams: Record<string, string> = {}
+    if (params?.search && params.search.trim()) queryParams.search = params.search.trim()
+    if (params?.environment && params.environment !== 'all') queryParams.environment = params.environment
+
+    const res = await apiClient.get<Project[]>('/projects/', { params: queryParams })
     if (Array.isArray(res.data)) {
       return res.data
     }

@@ -68,7 +68,10 @@ class ContractSpecListView(APIView):
             content_str=content,
         )
 
-        return Response(ContractSpecSerializer(contract).data, status=status.HTTP_201_CREATED)
+        res_data = ContractSpecSerializer(contract).data
+        if hasattr(contract, 'import_stats'):
+            res_data.update(contract.import_stats)
+        return Response(res_data, status=status.HTTP_201_CREATED)
 
 class ContractSpecDetailView(APIView):
     """Retrieve detailed specification metadata."""

@@ -25,6 +25,48 @@ export interface DashboardSummary {
   policy?: string
 }
 
+export interface LiveTrafficSDKStatus {
+  status: 'connected' | 'inactive' | 'disconnected' | 'demo'
+  connected: boolean
+  stale: boolean
+  lastSeen: string | null
+  ageSeconds: number | null
+  message: string
+}
+
+export interface LiveTrafficMeta {
+  totalMatching: number
+  totalHistorical?: number
+  appRequests: number
+  preflightRequests: number
+  avgLatencyMs: number
+  serverErrors5xx: number
+  clientErrors4xx: number
+  historicalServerErrors5xx?: number
+  historicalClientErrors4xx?: number
+  windowLastEventTimestamp: string | null
+  overallLastEventTimestamp: string | null
+  sdkStatus: LiveTrafficSDKStatus
+  serverTime: string
+}
+
+export interface LiveTrafficStreamResponse {
+  events: TelemetryEvent[]
+  meta: LiveTrafficMeta
+}
+
+export interface LiveTrafficFilters {
+  limit?: number
+  projectId?: string
+  environment?: string
+  timeRange?: string
+  method?: string
+  status?: string
+  search?: string
+  since?: string
+  sinceCreated?: string
+}
+
 /**
  * Get high-level system overview summary from Django backend.
  */
@@ -132,7 +174,7 @@ export async function getTrafficMetrics(
 }
 
 /**
- * Get recent telemetry events (live traffic feed).
+ * Get recent telemetry events (flat array legacy helper).
  */
 export async function getLiveTraffic(limit = 30, projectId?: string): Promise<TelemetryEvent[]> {
   try {
@@ -161,7 +203,99 @@ export async function getLiveTraffic(limit = 30, projectId?: string): Promise<Te
   return []
 }
 
-// Paths and weights for realistic event generation
+/**
+ * Fetch filtered live telemetry events and pipeline metadata from Neon PostgreSQL.
+ * Propagates network/API errors in live mode so UI displays accurate connectivity states.
+ */
+export async function getLiveTrafficStream(
+  filters: LiveTrafficFilters = {},
+): Promise<LiveTrafficStreamResponse> {
+  if (isDemoModeActive()) {
+    await simulateDelay(150, 350)
+    let feed = [...telemetryEvents]
+    if (filters.projectId && filters.projectId !== 'all') {
+      feed = feed.filter(
+        (e) => e.projectId === filters.projectId || e.projectId.replace('proj_', 'proj-') === filters.projectId,
+      )
+    }
+    if (filters.environment && filters.environment !== 'all') {
+      feed = feed.filter((e) => e.environment === filters.environment)
+    }
+    if (filters.method && filters.method !== 'all') {
+      feed = feed.filter((e) => e.method === filters.method)
+    }
+    if (filters.status && filters.status !== 'all') {
+      feed = feed.filter((e) => {
+        if (filters.status === '2xx') return e.statusCode >= 200 && e.statusCode < 300
+        if (filters.status === '3xx') return e.statusCode >= 300 && e.statusCode < 400
+        if (filters.status === '4xx') return e.statusCode >= 400 && e.statusCode < 500
+        if (filters.status === '5xx') return e.statusCode >= 500 && e.statusCode < 600
+        return true
+      })
+    }
+    if (filters.search) {
+      const q = filters.search.toLowerCase()
+      feed = feed.filter((e) => e.endpoint.toLowerCase().includes(q))
+    }
+
+    const appEvents = feed.filter((e) => e.method !== 'OPTIONS')
+    const avgLatencyMs =
+      appEvents.length > 0
+        ? Math.round((appEvents.reduce((acc, e) => acc + e.responseTime, 0) / appEvents.length) * 10) / 10
+        : 0
+
+    const sliced = feed.slice(0, filters.limit ?? 100)
+    const nowIso = new Date().toISOString()
+
+    return {
+      events: sliced,
+      meta: {
+        totalMatching: feed.length,
+        totalHistorical: telemetryEvents.length,
+        appRequests: appEvents.length,
+        preflightRequests: feed.filter((e) => e.method === 'OPTIONS').length,
+        avgLatencyMs,
+        serverErrors5xx: feed.filter((e) => e.statusCode >= 500).length,
+        clientErrors4xx: feed.filter((e) => e.statusCode >= 400 && e.statusCode < 500).length,
+        historicalServerErrors5xx: telemetryEvents.filter((e) => e.statusCode >= 500).length,
+        historicalClientErrors4xx: telemetryEvents.filter((e) => e.statusCode >= 400 && e.statusCode < 500).length,
+        windowLastEventTimestamp: sliced[0]?.timestamp || null,
+        overallLastEventTimestamp: telemetryEvents[0]?.timestamp || null,
+        sdkStatus: {
+          status: 'demo',
+          connected: false,
+          stale: false,
+          lastSeen: nowIso,
+          ageSeconds: 0,
+          message: 'Simulated demo mode telemetry stream',
+        },
+        serverTime: nowIso,
+      },
+    }
+  }
+
+  const params: Record<string, string | number> = {
+    limit: filters.limit ?? 100,
+    includeMeta: 'true',
+  }
+  if (filters.projectId && filters.projectId !== 'all') params.projectId = filters.projectId
+  if (filters.environment && filters.environment !== 'all') params.environment = filters.environment
+  if (filters.timeRange) params.timeRange = filters.timeRange
+  if (filters.method && filters.method !== 'all') params.method = filters.method
+  if (filters.status && filters.status !== 'all') params.status = filters.status
+  if (filters.search && filters.search.trim()) params.search = filters.search.trim()
+  if (filters.since) params.since = filters.since
+  if (filters.sinceCreated) params.sinceCreated = filters.sinceCreated
+
+  const res = await apiClient.get<LiveTrafficStreamResponse>('/traffic/', { params })
+  if (res.data && Array.isArray(res.data.events) && res.data.meta) {
+    return res.data
+  }
+
+  throw new Error('Invalid telemetry stream payload received from backend.')
+}
+
+// Paths and weights for realistic event generation (Demo mode only)
 const eventTemplates: Array<{
   path: string
   method: TelemetryEvent['method']
@@ -204,6 +338,10 @@ function pickRandomStatus(): number {
  * Generate a single live telemetry event (Demo mode only).
  */
 export function generateLiveEvent(projectId?: string): TelemetryEvent {
+  if (!isDemoModeActive()) {
+    throw new Error('generateLiveEvent cannot be called in live telemetry mode.')
+  }
+
   const eligibleTemplates = projectId
     ? weightedTemplates.filter((t) => t.projectId === projectId || t.projectId.replace('proj_', 'proj-') === projectId)
     : weightedTemplates
@@ -255,6 +393,7 @@ export const telemetryService = {
   getDashboardSummary,
   getTrafficMetrics,
   getLiveTraffic,
+  getLiveTrafficStream,
   generateLiveEvent,
 }
 

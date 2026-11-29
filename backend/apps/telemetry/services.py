@@ -1,6 +1,8 @@
 import hashlib
 import logging
-from datetime import datetime
+import math
+import numpy as np
+from datetime import datetime, timezone as dt_timezone
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 from django.db import transaction
@@ -12,9 +14,24 @@ from apps.telemetry.sanitizer import (
     sanitize_query,
     sanitize_error_text,
 )
+from common.constants import ENV_DEVELOPMENT, ENV_STAGING, ENV_PRODUCTION
 from common.utils import normalize_path
 
+VALID_ENVIRONMENTS = {ENV_DEVELOPMENT, ENV_STAGING, ENV_PRODUCTION}
+
 logger = logging.getLogger(__name__)
+
+def normalize_sdk_version(raw_value: str | None) -> str:
+    """Normalizes SDK identifier tokens into canonical lowercase '<sdk-name>/<version>' form."""
+    if not raw_value:
+        return ''
+    token = str(raw_value).strip().split()[0]
+    if token.startswith('CrimsonPulse-Python-SDK/'):
+        ver = token.split('/', 1)[1]
+        return f'crimsonpulse-python/{ver}'[:64]
+    if token.startswith('CrimsonPulse-'):
+        return token.lower()[:64]
+    return sanitize_error_text(token)[:64]
 
 def extract_or_generate_event_id(item: dict, project_id: str) -> str:
     """
@@ -37,7 +54,7 @@ def extract_or_generate_event_id(item: dict, project_id: str) -> str:
     fingerprint = f"{project_id}:{method}:{raw_path}:{status_code}:{ts}:{resp_time}"
     return f"evt_{hashlib.sha256(fingerprint.encode('utf-8')).hexdigest()[:36]}"
 
-def process_telemetry_batch(project: Project, raw_events: list[dict]) -> dict:
+def process_telemetry_batch(project: Project, raw_events: list[dict], default_sdk_version: str = '') -> dict:
     """
     Ingests and validates a batch of telemetry events sent by the CrimsonPulse SDK.
     Performs:
@@ -60,6 +77,7 @@ def process_telemetry_batch(project: Project, raw_events: list[dict]) -> dict:
     now = timezone.now()
     telemetry_objects = []
     endpoint_updates = {} # cache_key -> endpoint_obj
+    endpoint_envs = {} # cache_key -> latest env string
 
     accepted_count = 0
     duplicate_count = 0
@@ -108,14 +126,34 @@ def process_telemetry_batch(project: Project, raw_events: list[dict]) -> dict:
             method = (item.get('method') or 'GET').upper()
             norm_path = normalize_path(raw_path)
 
-            status_code = int(item.get('statusCode') or item.get('status_code') or 200)
-            response_time = float(item.get('responseTime') or item.get('response_time_ms') or item.get('latency') or 0.0)
+            raw_status = item.get('statusCode') if 'statusCode' in item else item.get('status_code')
+            status_code = int(raw_status if raw_status is not None else 200)
+            if status_code < 100 or status_code > 599:
+                rejected_count += 1
+                continue
 
-            # Timestamp parsing
+            raw_rt = (
+                item.get('responseTime')
+                if 'responseTime' in item
+                else (item.get('response_time_ms') if 'response_time_ms' in item else item.get('latency'))
+            )
+            response_time = float(raw_rt if raw_rt is not None else 0.0)
+            if not math.isfinite(response_time) or response_time < 0.0:
+                rejected_count += 1
+                continue
+
+            # Timezone-consistent timestamp parsing (always aware UTC)
             ts_val = item.get('timestamp')
             if ts_val:
                 parsed_ts = parse_datetime(ts_val) if isinstance(ts_val, str) else ts_val
-                event_timestamp = parsed_ts if parsed_ts else now
+                if parsed_ts:
+                    if timezone.is_naive(parsed_ts):
+                        parsed_ts = timezone.make_aware(parsed_ts, dt_timezone.utc)
+                    else:
+                        parsed_ts = parsed_ts.astimezone(dt_timezone.utc)
+                    event_timestamp = parsed_ts
+                else:
+                    event_timestamp = now
             else:
                 event_timestamp = now
 
@@ -135,9 +173,13 @@ def process_telemetry_batch(project: Project, raw_events: list[dict]) -> dict:
             raw_query = item.get('request_query') or item.get('requestQuery') or ''
             clean_query = sanitize_query(raw_query)
 
-            # Environment & version
-            env = item.get('environment') or project.environment
-            app_ver = item.get('appVersion') or item.get('version') or ''
+            # Environment & version validation
+            raw_env = str(item.get('environment') or project.environment or ENV_DEVELOPMENT).strip().lower()
+            env = raw_env if raw_env in VALID_ENVIRONMENTS else (project.environment or ENV_DEVELOPMENT)
+            app_ver = str(item.get('appVersion') or item.get('version') or '')[:64]
+            sdk_ver = normalize_sdk_version(
+                item.get('sdkVersion') or item.get('sdk_version') or default_sdk_version or ''
+            )
 
             # Endpoint discovery & caching
             cache_key = f"{method}:{norm_path}"
@@ -154,6 +196,7 @@ def process_telemetry_batch(project: Project, raw_events: list[dict]) -> dict:
                 endpoint_updates[cache_key] = endpoint_obj
             else:
                 endpoint_obj = endpoint_updates[cache_key]
+            endpoint_envs[cache_key] = env
 
             # Update endpoint counters ONLY for accepted, non-duplicate events
             endpoint_obj.request_count += 1
@@ -214,11 +257,12 @@ def process_telemetry_batch(project: Project, raw_events: list[dict]) -> dict:
                 response_time_ms=response_time,
                 environment=env,
                 app_version=app_ver,
+                sdk_version=sdk_ver,
                 error_message=clean_error,
                 error_type=clean_type,
                 error_stack=clean_stack,
                 client_ip=item.get('client_ip') or item.get('ipAddress'),
-                user_agent=item.get('user_agent') or item.get('userAgent') or '',
+                user_agent=sanitize_error_text(item.get('user_agent') or item.get('userAgent') or ''),
                 request_headers=clean_headers,
                 request_query=clean_query,
                 timestamp=event_timestamp,
@@ -230,19 +274,43 @@ def process_telemetry_batch(project: Project, raw_events: list[dict]) -> dict:
             logger.warning('Failed to process individual telemetry event: %s', exc)
             rejected_count += 1
 
-    # 3. Persist batch atomically
+    # 3. Persist batch atomically & recompute exact empirical endpoint metrics from stored non-OPTIONS events
     with transaction.atomic():
         if telemetry_objects:
             TelemetryEvent.objects.bulk_create(telemetry_objects, batch_size=500, ignore_conflicts=True)
 
-        for ep in endpoint_updates.values():
+        for cache_key, ep in endpoint_updates.items():
+            if ep.method != 'OPTIONS':
+                ev_qs = TelemetryEvent.objects.filter(
+                    endpoint=ep,
+                    response_time_ms__gte=0,
+                ).exclude(method='OPTIONS')
+                durations = sorted(ev_qs.values_list('response_time_ms', flat=True))
+                cnt = len(durations)
+                if cnt > 0:
+                    s2xx = ev_qs.filter(status_code__gte=200, status_code__lt=300).count()
+                    s3xx = ev_qs.filter(status_code__gte=300, status_code__lt=400).count()
+                    s4xx = ev_qs.filter(status_code__gte=400, status_code__lt=500).count()
+                    s5xx = ev_qs.filter(status_code__gte=500, status_code__lte=599).count()
+                    ep.request_count = cnt
+                    ep.status_2xx = s2xx
+                    ep.status_3xx = s3xx
+                    ep.status_4xx = s4xx
+                    ep.status_5xx = s5xx
+                    ep.avg_latency = round(sum(durations) / cnt, 2)
+                    ep.p50_latency = round(float(np.percentile(durations, 50)), 2)
+                    ep.p95_latency = round(float(np.percentile(durations, 95)), 2)
+                    ep.p99_latency = round(float(np.percentile(durations, 99)), 2)
+                    ep.error_rate = round(((s4xx + s5xx) / cnt) * 100.0, 2)
             ep.save()
 
-    # 4. Post-batch anomaly evaluation on modified endpoints
+    # 4. Post-batch anomaly evaluation on modified application endpoints (skip OPTIONS preflights)
     from apps.anomalies.services import evaluate_endpoint_anomalies
-    for ep in endpoint_updates.values():
+    for cache_key, ep in endpoint_updates.items():
+        if ep.method == 'OPTIONS':
+            continue
         try:
-            evaluate_endpoint_anomalies(ep)
+            evaluate_endpoint_anomalies(ep, environment=endpoint_envs.get(cache_key))
         except Exception as exc:
             logger.warning('Post-batch anomaly evaluation error on endpoint %s: %s', ep.id, exc)
 

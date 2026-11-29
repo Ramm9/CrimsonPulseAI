@@ -40,12 +40,15 @@ SENSITIVE_NAME_SUBSTRINGS = (
 
 # Regex patterns for redacting sensitive values in query strings
 SENSITIVE_QUERY_REGEX = re.compile(
-    r'(?i)(token|access_token|refresh_token|api[_-]?key|secret|password|passwd|auth|bearer|credential|client[_-]?secret)=([^&]+)'
+    r'(?i)\b(token|access_token|refresh_token|api[_-]?key|apikey|secret|password|passwd|pwd|pass|auth|bearer|credential|client[_-]?secret|sessionid|session_id|csrftoken|csrf|jwt|key)=([^&#\s]+)'
 )
 
-# Regex for masking API keys in free-text errors or traces
+# Regex for masking API keys, bearer tokens, cookies, and key=value secrets in free-text
 API_KEY_REGEX = re.compile(r'cpk_(live|stg)_[a-zA-Z0-9]{20,}')
 BEARER_REGEX = re.compile(r'(?i)bearer\s+[a-zA-Z0-9._~+/-]+=*')
+FREE_TEXT_SECRET_REGEX = re.compile(
+    r'(?i)\b(password|passwd|pwd|secret|token|cookie|sessionid|authorization|api[_-]?key)\s*[:=]\s*([^\s,;&"\']+)'
+)
 
 def is_sensitive_header(header_name: str) -> bool:
     """Checks if a header name indicates sensitive credentials or tokens."""
@@ -96,12 +99,13 @@ def sanitize_query(query_string: str | None) -> str:
 
 def sanitize_error_text(text: str | None) -> str:
     """
-    Masks raw API keys, bearer tokens, or password strings accidentally dumped in error messages or stacks.
+    Masks raw API keys, bearer tokens, cookies, or password strings accidentally dumped in error messages or stacks.
     """
     if not text:
         return ''
     cleaned = API_KEY_REGEX.sub(r'cpk_\1_****[REDACTED]', str(text))
     cleaned = BEARER_REGEX.sub('Bearer [REDACTED]', cleaned)
+    cleaned = FREE_TEXT_SECRET_REGEX.sub(r'\1=[REDACTED]', cleaned)
     return cleaned
 
 def redact_historical_telemetry() -> int:

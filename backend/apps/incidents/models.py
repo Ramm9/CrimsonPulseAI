@@ -9,6 +9,7 @@ from common.constants import (
     SEVERITY_MEDIUM,
     INCIDENT_STATUS_CHOICES,
     INCIDENT_STATUS_OPEN,
+    ENVIRONMENT_CHOICES,
     HTTP_METHOD_CHOICES,
 )
 
@@ -54,9 +55,16 @@ class Incident(models.Model):
     )
     method = models.CharField(max_length=16, choices=HTTP_METHOD_CHOICES, default='GET')
     endpoint_path = models.CharField(max_length=512)
+    environment = models.CharField(
+        max_length=32,
+        choices=ENVIRONMENT_CHOICES,
+        blank=True,
+        default='',
+    )
     occurrence_count = models.IntegerField(default=1)
     first_detected = models.DateTimeField(default=timezone.now)
     last_occurred = models.DateTimeField(default=timezone.now)
+    resolved_at = models.DateTimeField(null=True, blank=True)
     assignee = models.ForeignKey(
         User,
         on_delete=models.SET_NULL,

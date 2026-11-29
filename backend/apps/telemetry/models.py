@@ -47,6 +47,7 @@ class TelemetryEvent(models.Model):
         default=ENV_PRODUCTION,
     )
     app_version = models.CharField(max_length=64, blank=True, default='')
+    sdk_version = models.CharField(max_length=64, blank=True, default='')
     error_message = models.TextField(blank=True, default='')
     error_type = models.CharField(max_length=255, blank=True, default='')
     error_stack = models.TextField(blank=True, default='')
@@ -64,6 +65,7 @@ class TelemetryEvent(models.Model):
         ordering = ['-timestamp']
         indexes = [
             models.Index(fields=['project', '-timestamp']),
+            models.Index(fields=['project', 'environment', '-timestamp']),
             models.Index(fields=['endpoint', '-timestamp']),
             models.Index(fields=['status_code', '-timestamp']),
         ]

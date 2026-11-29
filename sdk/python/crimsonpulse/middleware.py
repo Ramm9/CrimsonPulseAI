@@ -5,7 +5,7 @@ import re
 from datetime import datetime, timezone
 from typing import Optional, Dict, Any
 
-from crimsonpulse.config import CrimsonPulseConfig
+from crimsonpulse.config import CrimsonPulseConfig, SDK_VERSION
 from crimsonpulse.client import CrimsonPulseClient
 from crimsonpulse.scrubber import scrub_headers, scrub_query_string
 
@@ -126,6 +126,7 @@ class CrimsonPulseMiddleware:
                 'responseTime': round(duration_ms, 2),
                 'environment': self.client.config.environment,
                 'appVersion': self.client.config.app_version,
+                'sdkVersion': f'crimsonpulse-python/{SDK_VERSION}',
                 'timestamp': datetime.now(timezone.utc).isoformat(),
             }
 

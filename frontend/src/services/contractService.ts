@@ -102,13 +102,15 @@ export async function uploadSpec(data: {
   projectId?: string
   name: string
   version: string
+  content?: string
   file?: File
-}): Promise<ContractSpec> {
+}): Promise<ContractSpec & { operationsParsed?: number; endpointsRegistered?: number; duplicatesSkipped?: number }> {
   try {
     let payload: any = {
       projectId: data.projectId,
       name: data.name,
       version: data.version,
+      content: data.content || '',
     }
 
     if (data.file) {
@@ -117,6 +119,7 @@ export async function uploadSpec(data: {
       formData.append('name', data.name)
       formData.append('version', data.version)
       formData.append('file', data.file)
+      if (data.content) formData.append('content', data.content)
       payload = formData
     }
 
@@ -125,8 +128,14 @@ export async function uploadSpec(data: {
       return res.data
     }
   } catch (err: any) {
+    const errorMsg =
+      err.response?.data?.message ||
+      err.response?.data?.detail ||
+      (Array.isArray(err.response?.data?.non_field_errors) ? err.response.data.non_field_errors[0] : null) ||
+      (typeof err.response?.data === 'string' ? err.response.data : null) ||
+      'Failed to upload contract specification.'
     if (!isDemoModeActive()) {
-      throw new Error(err.response?.data?.message || 'Failed to upload contract specification.')
+      throw new Error(errorMsg)
     }
     notifyDemoMutation('Upload OpenAPI Spec', 'Uploaded spec locally in demo mode.')
   }

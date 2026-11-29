@@ -43,6 +43,17 @@ interface MobileNavigationProps {
 export function MobileNavigation({ open, onClose }: MobileNavigationProps) {
   const location = useLocation()
 
+  const user = (() => {
+    try {
+      const u = localStorage.getItem('cp_user')
+      return u ? JSON.parse(u) : null
+    } catch {
+      return null
+    }
+  })()
+  const orgName = user?.name ? `${user.name}'s Workspace` : 'CrimsonPulse Workspace'
+  const orgPlan = user?.role ? `${user.role.charAt(0).toUpperCase() + user.role.slice(1)} Workspace` : 'Enterprise Workspace'
+
   return (
     <AnimatePresence>
       {open && (
@@ -111,8 +122,8 @@ export function MobileNavigation({ open, onClose }: MobileNavigationProps) {
             {/* Workspace Info */}
             <div className="border-t border-cp-border px-4 py-4">
               <div className="rounded-lg bg-cp-secondary px-3 py-2">
-                <p className="text-xs font-medium text-cp-text">Acme Corp</p>
-                <p className="text-[11px] text-cp-text-secondary">Production</p>
+                <p className="text-xs font-medium text-cp-text truncate" title={orgName}>{orgName}</p>
+                <p className="text-[11px] text-cp-text-secondary">{orgPlan}</p>
               </div>
             </div>
           </motion.div>

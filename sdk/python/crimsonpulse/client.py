@@ -6,7 +6,7 @@ import json
 import urllib.request
 import urllib.error
 from typing import Optional, List, Dict, Any
-from crimsonpulse.config import CrimsonPulseConfig
+from crimsonpulse.config import CrimsonPulseConfig, SDK_VERSION
 
 logger = logging.getLogger('crimsonpulse')
 
@@ -83,6 +83,7 @@ class CrimsonPulseClient:
             'responseTime': round(response_time_ms, 2),
             'environment': environment or self.config.environment,
             'appVersion': app_version or self.config.app_version,
+            'sdkVersion': f'crimsonpulse-python/{SDK_VERSION}',
             'timestamp': datetime.now(timezone.utc).isoformat(),
         }
         if error_message:
@@ -140,7 +141,7 @@ class CrimsonPulseClient:
         headers = {
             'X-CrimsonPulse-Key': self.config.api_key.strip(),
             'Content-Type': 'application/json',
-            'User-Agent': f'CrimsonPulse-Python-SDK/1.0.0 (Env: {self.config.environment})',
+            'User-Agent': f'CrimsonPulse-Python-SDK/{SDK_VERSION} (Env: {self.config.environment})',
         }
 
         try:

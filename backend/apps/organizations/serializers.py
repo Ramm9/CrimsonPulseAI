@@ -12,7 +12,8 @@ class OrganizationSerializer(serializers.ModelSerializer):
         read_only_fields = ['id', 'slug', 'createdAt']
 
 class OrganizationMemberSerializer(serializers.ModelSerializer):
-    """Matches frontend TeamMember interface in SettingsPage."""
+    """Matches frontend TeamMember interface in SettingsPage and incident assignee lists."""
+    userId = serializers.CharField(source='user_id', read_only=True)
     name = serializers.CharField(source='user.name', read_only=True)
     email = serializers.EmailField(source='user.email', read_only=True)
     avatar = serializers.URLField(source='user.avatar', read_only=True)
@@ -21,8 +22,8 @@ class OrganizationMemberSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = OrganizationMembership
-        fields = ['id', 'name', 'email', 'role', 'avatar', 'joinedAt', 'lastActive']
-        read_only_fields = ['id', 'name', 'email', 'avatar', 'joinedAt', 'lastActive']
+        fields = ['id', 'userId', 'name', 'email', 'role', 'avatar', 'joinedAt', 'lastActive']
+        read_only_fields = ['id', 'userId', 'name', 'email', 'avatar', 'joinedAt', 'lastActive']
 
 class InviteMemberSerializer(serializers.Serializer):
     email = serializers.EmailField(required=True)

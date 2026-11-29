@@ -2,6 +2,8 @@ import os
 from dataclasses import dataclass, field
 from typing import Optional
 
+SDK_VERSION = "1.0.0"
+
 @dataclass
 class CrimsonPulseConfig:
     """Configuration settings for CrimsonPulse telemetry collection."""

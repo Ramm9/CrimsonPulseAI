@@ -50,12 +50,18 @@ class ProjectListCreateView(ProjectBaseView):
 
         # Filters
         env = request.query_params.get('environment')
-        if env:
+        if env and env != 'all':
             queryset = queryset.filter(environment=env)
 
         search = request.query_params.get('search')
-        if search:
-            queryset = queryset.filter(Q(name__icontains=search) | Q(description__icontains=search))
+        if search and search.strip():
+            term = search.strip()
+            queryset = queryset.filter(
+                Q(name__icontains=term) |
+                Q(description__icontains=term) |
+                Q(slug__icontains=term) |
+                Q(base_url__icontains=term)
+            )
 
         serializer = ProjectSerializer(queryset, many=True)
         return Response(serializer.data, status=status.HTTP_200_OK)

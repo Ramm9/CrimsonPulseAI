@@ -41,6 +41,17 @@ export function Sidebar() {
   const toggleSidebar = useAppStore((s) => s.toggleSidebar)
   const location = useLocation()
 
+  const user = (() => {
+    try {
+      const u = localStorage.getItem('cp_user')
+      return u ? JSON.parse(u) : null
+    } catch {
+      return null
+    }
+  })()
+  const orgName = user?.name ? `${user.name}'s Workspace` : 'CrimsonPulse Workspace'
+  const orgPlan = user?.role ? `${user.role.charAt(0).toUpperCase() + user.role.slice(1)} Workspace` : 'Enterprise Workspace'
+
   return (
     <aside
       className={cn(
@@ -92,8 +103,8 @@ export function Sidebar() {
       <div className="border-t border-cp-border px-3 py-3">
         {!collapsed && (
           <div className="mb-2 rounded-lg bg-cp-secondary px-3 py-2">
-            <p className="text-xs font-medium text-cp-text">Acme Corp</p>
-            <p className="text-[11px] text-cp-text-secondary">Production</p>
+            <p className="text-xs font-medium text-cp-text truncate" title={orgName}>{orgName}</p>
+            <p className="text-[11px] text-cp-text-secondary">{orgPlan}</p>
           </div>
         )}
 

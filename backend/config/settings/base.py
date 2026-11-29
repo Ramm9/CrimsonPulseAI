@@ -188,3 +188,25 @@ CELERY_RESULT_SERIALIZER = 'json'
 CELERY_TIMEZONE = 'UTC'
 CELERY_TASK_ALWAYS_EAGER = os.environ.get('CELERY_TASK_ALWAYS_EAGER', 'True') == 'True'
 
+from celery.schedules import crontab
+
+CELERY_BEAT_SCHEDULE = {
+    'ml-periodic-inference-all-active-projects': {
+        'task': 'apps.anomalies.tasks.run_scheduled_ml_inference_sweep_task',
+        'schedule': crontab(minute='*/5'),
+    },
+    'ml-hourly-drift-check': {
+        'task': 'apps.anomalies.tasks.run_scheduled_drift_sweep_task',
+        'schedule': crontab(minute=15),
+    },
+}
+
+# Machine Learning Anomaly Detection Configuration
+ANOMALY_ML_ENABLED = os.environ.get('ANOMALY_ML_ENABLED', 'True') == 'True'
+ANOMALY_ML_MODEL_DIR = BASE_DIR / 'storage' / 'ml_models'
+ANOMALY_ML_MIN_TRAINING_WINDOWS = int(os.environ.get('ANOMALY_ML_MIN_TRAINING_WINDOWS', '30'))
+ANOMALY_ML_INFERENCE_ENABLED = os.environ.get('ANOMALY_ML_INFERENCE_ENABLED', 'True') == 'True'
+ANOMALY_ML_WINDOW_MINUTES = int(os.environ.get('ANOMALY_ML_WINDOW_MINUTES', '5'))
+ANOMALY_ML_CONTAMINATION = float(os.environ.get('ANOMALY_ML_CONTAMINATION', '0.05'))
+ANOMALY_DETECTOR_STRATEGY = os.environ.get('ANOMALY_DETECTOR_STRATEGY', 'hybrid')
+

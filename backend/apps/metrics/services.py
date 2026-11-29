@@ -7,9 +7,12 @@ from apps.projects.models import Project
 
 def calculate_time_windows(time_range: str):
     """
-    Returns (start_time, end_time, step_delta, num_steps) for a given time range string.
+    Returns (start_time, end_time, step_delta, num_steps) for a given time range string
+    using UTC timezone-aware datetimes (case-insensitive: '1h'/'1H', '6h'/'6H', etc.).
     """
-    now = timezone.now()
+    from datetime import timezone as dt_timezone
+    now = timezone.now().astimezone(dt_timezone.utc)
+    normalized = (time_range or '24h').strip().lower()
     range_config = {
         '1h': (1, timedelta(minutes=5), 12),
         '6h': (6, timedelta(minutes=30), 12),
@@ -19,7 +22,7 @@ def calculate_time_windows(time_range: str):
         '30d': (720, timedelta(days=1), 30),
     }
 
-    hours, step_delta, num_steps = range_config.get(time_range, (24, timedelta(hours=1), 24))
+    hours, step_delta, num_steps = range_config.get(normalized, (24, timedelta(hours=1), 24))
     start_time = now - timedelta(hours=hours)
     return start_time, now, step_delta, num_steps
 
