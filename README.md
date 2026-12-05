@@ -3,7 +3,7 @@
 
 **API observability, anomaly detection, incident management, and AI-assisted investigation.**
 
-CRIMSONPULSE AI monitors backend applications through SDK-collected telemetry. It turns API request data into endpoint metrics, anomaly signals, incidents, and Gemini-assisted investigations grounded in telemetry and source-code knowledge.
+CRIMSONPULSE AI monitors backend applications through SDK-collected telemetry. It turns API request data into endpoint metrics, anomaly signals, incidents, and RAG & Gemini-assisted investigations grounded in telemetry and source-code knowledge.
 
 ## Architecture at a glance
 
