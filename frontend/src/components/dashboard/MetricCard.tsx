@@ -8,6 +8,7 @@ interface MetricCardProps {
   changeLabel: string
   icon: LucideIcon
   trend: 'up' | 'down' | 'neutral'
+  polarity?: 'positive' | 'inverse' | 'neutral'
   tooltip?: string
   sparklineData?: number[]
   className?: string
@@ -62,6 +63,7 @@ export function MetricCard({
   changeLabel,
   icon: Icon,
   trend,
+  polarity = 'positive',
   tooltip,
   sparklineData,
   className,
@@ -69,17 +71,17 @@ export function MetricCard({
   const isPositiveChange = change >= 0
   const TrendIcon = trend === 'up' ? TrendingUp : trend === 'down' ? TrendingDown : Minus
 
-  // Determine if the change is "good" or "bad" based on context
-  // For most metrics, up=good. But for error-related, down=good.
-  const isGoodChange =
-    (trend === 'up' && isPositiveChange) ||
-    (trend === 'down' && !isPositiveChange) ||
-    trend === 'neutral'
+  const isNeutralTrend = trend === 'neutral' || polarity === 'neutral'
+  const isGoodChange = isNeutralTrend
+    ? true
+    : polarity === 'inverse'
+      ? change < 0 || (change === 0 && trend === 'down')
+      : (trend === 'up' && isPositiveChange) || (trend === 'down' && !isPositiveChange)
 
   return (
     <div
       className={cn(
-        'group relative rounded-xl border border-cp-border bg-cp-card p-5 transition-all duration-200 hover:border-cp-border/80 hover:border-[#3a3d48]',
+        'group relative rounded-xl border border-cp-border bg-cp-card p-5 transition-all duration-200 hover:border-cp-crimson/35',
         className
       )}
     >
@@ -113,13 +115,21 @@ export function MetricCard({
             <TrendIcon
               size={14}
               className={cn(
-                isGoodChange ? 'text-cp-healthy' : 'text-cp-critical'
+                isNeutralTrend
+                  ? 'text-cp-text-secondary'
+                  : isGoodChange
+                    ? 'text-cp-healthy'
+                    : 'text-cp-critical'
               )}
             />
             <span
               className={cn(
                 'text-xs font-medium',
-                isGoodChange ? 'text-cp-healthy' : 'text-cp-critical'
+                isNeutralTrend
+                  ? 'text-cp-text-secondary'
+                  : isGoodChange
+                    ? 'text-cp-healthy'
+                    : 'text-cp-critical'
               )}
             >
               {change !== 0 ? (isPositiveChange ? `+${change}% ` : `${change}% `) : ''}

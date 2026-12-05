@@ -9,9 +9,9 @@ import {
   BrainCircuit,
   FolderKanban,
   Compass,
-  FileCheck,
   Sparkles,
   Settings,
+  Plug,
   ArrowRight,
   CornerDownLeft,
 } from 'lucide-react'
@@ -43,8 +43,8 @@ export function CommandPalette() {
     { id: 'traffic', label: 'Live Traffic', description: 'Real-time request stream', icon: Radio, action: () => navigate('/traffic'), category: 'navigation' },
     { id: 'anomalies', label: 'Anomalies', description: 'ML-detected anomalies', icon: BrainCircuit, action: () => navigate('/anomalies'), category: 'navigation' },
     { id: 'incidents', label: 'View Incidents', description: 'Active and past incidents', icon: AlertTriangle, action: () => navigate('/incidents'), category: 'navigation' },
-    { id: 'contracts', label: 'Contract Validation', description: 'API spec compliance', icon: FileCheck, action: () => navigate('/contracts'), category: 'navigation' },
     { id: 'investigator', label: 'AI Investigator', description: 'AI-powered debugging', icon: Sparkles, action: () => navigate('/investigator'), category: 'navigation' },
+    { id: 'integrations', label: 'Integrations', description: 'SDK setup & API keys', icon: Plug, action: () => navigate('/integrations'), category: 'navigation' },
     { id: 'settings', label: 'Settings', description: 'App configuration', icon: Settings, action: () => navigate('/settings'), category: 'navigation' },
   ]
 

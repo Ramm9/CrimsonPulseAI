@@ -131,3 +131,36 @@ class TestAuthAndOrganization:
         assert invite_res.data['email'] == 'developer@nexus.com'
         assert invite_res.data['role'] == ROLE_DEVELOPER
 
+    def test_login_and_register_ignore_stale_bearer_header(self, client):
+        client.credentials(HTTP_AUTHORIZATION='Bearer invalid.stale.token')
+
+        reg_res = client.post(
+            '/api/v1/auth/register/',
+            {
+                'name': 'Fresh User',
+                'email': 'fresh.user@crimsonpulse.io',
+                'password': 'ValidPassword123!',
+                'organization_name': 'Fresh Org',
+            },
+            format='json',
+        )
+        assert reg_res.status_code == 201
+        assert reg_res.data['token']
+
+        login_res = client.post(
+            '/api/v1/auth/login/',
+            {'email': 'fresh.user@crimsonpulse.io', 'password': 'ValidPassword123!'},
+            format='json',
+        )
+        assert login_res.status_code == 200
+        assert login_res.data['token']
+
+        bad_login = client.post(
+            '/api/v1/auth/login/',
+            {'email': 'fresh.user@crimsonpulse.io', 'password': 'WrongPassword123!'},
+            format='json',
+        )
+        assert bad_login.status_code == 401
+        assert bad_login.data['message'] == 'Invalid email or password.'
+
+

@@ -508,3 +508,259 @@ class TestSystemOverviewDashboard:
         incident_ids_b = [inc['id'] for inc in res_b.data]
         assert inc_a.id not in incident_ids_b
 
+
+@pytest.mark.django_db
+class TestSystemOverviewAuditCorrections:
+    """Tests for empty states, low-sample health rules, P95 vs AI Signal, window-scoped endpoints, and SDK freshness."""
+
+    def test_empty_staging_and_cross_env_endpoint_isolation(self, api_client, system_overview_setup):
+        user, project_a, _, ep_a1, _, _ = system_overview_setup
+        api_client.force_authenticate(user=user)
+
+        # Even if a project's default environment is staging while telemetry only arrived in development,
+        # querying staging with windowScoped=true must NOT leak development endpoints or claim healthy baselines.
+        project_staging = Project.objects.create(
+            organization=project_a.organization,
+            name='StagingDefaultSvc',
+            slug='staging-default-svc',
+            base_url='https://staging.example.internal',
+            environment='staging',
+        )
+        ep_dev_only = Endpoint.objects.create(
+            project=project_staging,
+            method='GET',
+            path='/api/only-dev/',
+            request_count=20,
+            avg_latency=50.0,
+            p95_latency=90.0,
+            health='healthy',
+            last_activity=timezone.now(),
+        )
+        TelemetryEvent.objects.create(
+            project=project_staging,
+            endpoint=ep_dev_only,
+            raw_path='/api/only-dev/',
+            normalized_path='/api/only-dev/',
+            method='GET',
+            status_code=200,
+            response_time_ms=50.0,
+            environment='development',
+            timestamp=timezone.now() - timedelta(minutes=2),
+        )
+
+        # Staging summary must honestly report no_telemetry & disconnected SDK
+        dash_stg = api_client.get(
+            f'/api/v1/dashboard/?projectId={project_staging.id}&environment=staging&timeRange=24h'
+        )
+        assert dash_stg.status_code == status.HTTP_200_OK
+        assert dash_stg.data['totalRequests'] == 0
+        assert dash_stg.data['sdkStatus']['status'] == 'disconnected'
+        assert dash_stg.data['sdkStatus']['connected'] is False
+        assert dash_stg.data['signalAssessment']['status'] == 'no_telemetry'
+        assert dash_stg.data['signalAssessment']['headline'] == 'No Telemetry Available'
+
+        # Staging window-scoped endpoints must be completely empty
+        ep_stg = api_client.get(
+            f'/api/v1/endpoints/?projectId={project_staging.id}&environment=staging&timeRange=24h&windowScoped=true'
+        )
+        assert ep_stg.status_code == status.HTTP_200_OK
+        assert ep_stg.data == []
+
+    def test_low_sample_endpoints_and_baselines_never_healthy(self, api_client, db):
+        user = User.objects.create_user(email='low@cp.internal', name='Low Sample', password='Password123!')
+        org = Organization.objects.create(name='Low Org', created_by=user)
+        OrganizationMembership.objects.create(organization=org, user=user, role='owner')
+        proj = Project.objects.create(organization=org, name='LowSvc', base_url='https://low.internal', environment='development')
+        ep = Endpoint.objects.create(
+            project=proj,
+            method='GET',
+            path='/api/few/',
+            request_count=2,
+            avg_latency=45.0,
+            p95_latency=50.0,
+            health='healthy',  # Simulate default/legacy healthy field despite < 5 reqs
+        )
+        TelemetryEvent.objects.create(
+            project=proj,
+            endpoint=ep,
+            raw_path='/api/few/',
+            normalized_path='/api/few/',
+            method='GET',
+            status_code=200,
+            response_time_ms=45.0,
+            environment='development',
+            timestamp=timezone.now() - timedelta(minutes=10),
+        )
+
+        api_client.force_authenticate(user=user)
+        ep_res = api_client.get(f'/api/v1/endpoints/?projectId={proj.id}&environment=development&timeRange=24h&windowScoped=true')
+        assert ep_res.status_code == status.HTTP_200_OK
+        assert len(ep_res.data) == 1
+        assert ep_res.data[0]['health'] == 'unknown'
+
+        # Cumulative endpoint endpoint list must also prevent 'healthy' below 5 requests
+        ep_raw_res = api_client.get(f'/api/v1/endpoints/?projectId={proj.id}')
+        assert ep_raw_res.data[0]['health'] == 'unknown'
+
+        dash = api_client.get(f'/api/v1/dashboard/?projectId={proj.id}&environment=development&timeRange=24h')
+        assert dash.status_code == status.HTTP_200_OK
+        assert dash.data['signalAssessment']['status'] == 'insufficient_data'
+        assert dash.data['signalAssessment']['headline'] != 'All Baselines Healthy'
+
+    def test_high_p95_latency_unqualified_explains_reason_and_legacy_recurrence_updates(self, api_client, db):
+        from apps.anomalies.models import Anomaly
+        from apps.telemetry.services import process_telemetry_batch
+
+        user = User.objects.create_user(email='lat@cp.internal', name='Lat Auditor', password='Password123!')
+        org = Organization.objects.create(name='Lat Org', created_by=user)
+        OrganizationMembership.objects.create(organization=org, user=user, role='owner')
+        proj = Project.objects.create(organization=org, name='HomeSyncLat', base_url='http://localhost:8001', environment='development')
+        api_client.force_authenticate(user=user)
+
+        # Case A: High P95 (exact 2718.5 ms at index 12 of 14) with all endpoints < 5 reqs (below min traffic rule)
+        now = timezone.now()
+        ep_few = Endpoint.objects.create(
+            project=proj,
+            method='GET',
+            path='/api/slow-few/',
+            request_count=3,
+            avg_latency=3048.3,
+            p95_latency=2718.5,
+            health='unknown',
+        )
+        for lat in (600.0, 2718.5, 5826.5):
+            TelemetryEvent.objects.create(
+                project=proj,
+                endpoint=ep_few,
+                raw_path='/api/slow-few/',
+                normalized_path='/api/slow-few/',
+                method='GET',
+                status_code=200,
+                response_time_ms=lat,
+                environment='development',
+                timestamp=now - timedelta(minutes=5),
+            )
+        for idx, count_i in enumerate((3, 3, 3, 2)):
+            ep_f = Endpoint.objects.create(
+                project=proj,
+                method='GET',
+                path=f'/api/fast-{idx}/',
+                request_count=count_i,
+                avg_latency=150.0,
+                p95_latency=200.0,
+                health='unknown',
+            )
+            for j in range(count_i):
+                TelemetryEvent.objects.create(
+                    project=proj,
+                    endpoint=ep_f,
+                    raw_path=f'/api/fast-{idx}/',
+                    normalized_path=f'/api/fast-{idx}/',
+                    method='GET',
+                    status_code=200,
+                    response_time_ms=120.0 + idx * 50 + j * 10,
+                    environment='development',
+                    timestamp=now - timedelta(minutes=10),
+                )
+
+        dash = api_client.get(f'/api/v1/dashboard/?projectId={proj.id}&environment=development&timeRange=6h')
+        assert dash.status_code == status.HTTP_200_OK
+        assert dash.data['totalRequests'] == 14
+        assert dash.data['p95Latency'] == 2718.5
+        sig = dash.data['signalAssessment']
+        assert sig['status'] == 'critical'
+        assert sig['headline'] != 'All Baselines Healthy'
+        assert '5-request minimum' in sig['explanation']
+        assert Anomaly.objects.filter(project=proj).count() == 0
+
+        # Window-scoped endpoints in 1h vs 6h vs 24h vs 7d vs 30d reflect accurate window boundaries
+        ep_1h = api_client.get(f'/api/v1/endpoints/?projectId={proj.id}&environment=development&timeRange=1h&windowScoped=true')
+        ep_6h = api_client.get(f'/api/v1/endpoints/?projectId={proj.id}&environment=development&timeRange=6h&windowScoped=true')
+        assert ep_1h.status_code == status.HTTP_200_OK
+        assert ep_6h.status_code == status.HTTP_200_OK
+        assert sum(e['requestCount'] for e in ep_6h.data) == 14
+        assert all(e['health'] != 'healthy' for e in ep_6h.data)
+
+        # Case B: Legacy active anomaly with empty evidence ({}) must update detected_at when new telemetry arrives
+        ep_saved = Endpoint.objects.create(
+            project=proj,
+            method='GET',
+            path='/api/saved/',
+            request_count=20,
+            avg_latency=200.0,
+            p95_latency=350.0,
+            health='healthy',
+            last_activity=now - timedelta(days=10),
+        )
+        legacy_anom = Anomaly.objects.create(
+            project=proj,
+            endpoint=ep_saved,
+            environment='',
+            severity='medium',
+            metric='Latency (P95)',
+            baseline_value=120.0,
+            observed_value=276.84,
+            anomaly_score=0.72,
+            model_version='cp-rule-detector-v1.0',
+            detector_source='cp-rule-detector-v1.0',
+            status='active',
+            evidence={},
+            detected_at=now - timedelta(days=10),
+        )
+        # Seed baseline fast requests then high spike so ep_saved exceeds 2.2x rule threshold
+        batch = []
+        for idx in range(6):
+            batch.append({
+                'path': '/api/saved/',
+                'method': 'GET',
+                'statusCode': 200,
+                'responseTime': 2718.5 if idx == 5 else 150.0,
+                'environment': 'development',
+                'timestamp': (now - timedelta(seconds=30 - idx)).isoformat(),
+            })
+        process_telemetry_batch(proj, batch)
+        legacy_anom.refresh_from_db()
+        assert legacy_anom.detected_at > now - timedelta(minutes=2)
+        assert legacy_anom.evidence.get('request_count') == 6
+        assert legacy_anom.environment == 'development'
+
+    def test_sdk_freshness_states_receiving_waiting_stale(self, api_client, db):
+        user = User.objects.create_user(email='fresh@cp.internal', name='Fresh Tester', password='Password123!')
+        org = Organization.objects.create(name='Fresh Org', created_by=user)
+        OrganizationMembership.objects.create(organization=org, user=user, role='owner')
+        proj = Project.objects.create(organization=org, name='FreshSvc', base_url='https://fresh.internal', environment='development')
+        ep = Endpoint.objects.create(project=proj, method='GET', path='/api/ping/', request_count=5, health='healthy')
+        api_client.force_authenticate(user=user)
+
+        now = timezone.now()
+        # 1. Stale (> 15 mins)
+        ev = TelemetryEvent.objects.create(
+            project=proj,
+            endpoint=ep,
+            raw_path='/api/ping/',
+            normalized_path='/api/ping/',
+            method='GET',
+            status_code=200,
+            response_time_ms=40.0,
+            environment='development',
+            timestamp=now - timedelta(minutes=25),
+        )
+        res_stale = api_client.get(f'/api/v1/dashboard/?projectId={proj.id}&environment=development&timeRange=1h')
+        assert res_stale.data['sdkStatus']['connected'] is False
+        assert res_stale.data['sdkStatus']['stale'] is True
+        assert res_stale.data['sdkStatus']['receiving'] is False
+
+        # 2. Connected / Waiting (2 mins ago)
+        TelemetryEvent.objects.filter(id=ev.id).update(timestamp=now - timedelta(minutes=2))
+        res_wait = api_client.get(f'/api/v1/dashboard/?projectId={proj.id}&environment=development&timeRange=1h')
+        assert res_wait.data['sdkStatus']['connected'] is True
+        assert res_wait.data['sdkStatus']['stale'] is False
+        assert res_wait.data['sdkStatus']['receiving'] is False
+
+        # 3. Receiving (10 seconds ago)
+        TelemetryEvent.objects.filter(id=ev.id).update(timestamp=now - timedelta(seconds=10))
+        res_rec = api_client.get(f'/api/v1/dashboard/?projectId={proj.id}&environment=development&timeRange=1h')
+        assert res_rec.data['sdkStatus']['connected'] is True
+        assert res_rec.data['sdkStatus']['receiving'] is True
+
+

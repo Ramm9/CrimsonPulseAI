@@ -42,7 +42,18 @@ class CurrentOrganizationView(APIView):
                 status=status.HTTP_403_FORBIDDEN,
             )
 
-        serializer = OrganizationSerializer(org, data=request.data, partial=True)
+        payload = request.data.copy() if hasattr(request.data, 'copy') else dict(request.data or {})
+        if isinstance(payload.get('preferences'), dict):
+            existing_prefs = org.preferences if isinstance(org.preferences, dict) else {}
+            merged_prefs = dict(existing_prefs)
+            for section_key, section_val in payload['preferences'].items():
+                if isinstance(section_val, dict) and isinstance(merged_prefs.get(section_key), dict):
+                    merged_prefs[section_key] = {**merged_prefs[section_key], **section_val}
+                else:
+                    merged_prefs[section_key] = section_val
+            payload['preferences'] = merged_prefs
+
+        serializer = OrganizationSerializer(org, data=payload, partial=True)
         serializer.is_valid(raise_exception=True)
         serializer.save()
         return Response(serializer.data, status=status.HTTP_200_OK)
@@ -109,4 +120,34 @@ class OrganizationMembersView(APIView):
 
         member_data = OrganizationMemberSerializer(new_membership).data
         return Response(member_data, status=status.HTTP_201_CREATED)
+
+
+class OrganizationMemberDetailView(APIView):
+    """Remove a non-owner member from the current organization."""
+    permission_classes = [permissions.IsAuthenticated]
+
+    def delete(self, request, member_id: str):
+        membership = OrganizationMembership.objects.filter(user=request.user).select_related('organization').first()
+        if not membership:
+            return Response({'error': True, 'message': 'No organization found.'}, status=status.HTTP_404_NOT_FOUND)
+        if membership.role not in ['owner', 'admin']:
+            return Response(
+                {'error': True, 'message': 'Only owners and admins can remove members.'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        target = OrganizationMembership.objects.filter(
+            organization=membership.organization,
+            id=member_id,
+        ).first()
+        if not target:
+            return Response({'error': True, 'message': 'Organization member not found.'}, status=status.HTTP_404_NOT_FOUND)
+        if target.role == 'owner' or target.user_id == request.user.id:
+            return Response(
+                {'error': True, 'message': 'Cannot remove the organization owner or your own active session.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        target.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
 

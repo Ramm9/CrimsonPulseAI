@@ -9,6 +9,7 @@ from drf_spectacular.views import (
     SpectacularRedocView,
     SpectacularSwaggerView,
 )
+from apps.accounts.views import PublicBearerAuthentication
 from apps.projects.views import (
     ProjectAPIKeyListCreateView,
     ProjectAPIKeyRevokeView,
@@ -19,6 +20,7 @@ from apps.metrics.views import DashboardOverviewView
 
 class HealthCheckView(APIView):
     """Public health verification endpoint for frontend and monitoring probes."""
+    authentication_classes = [PublicBearerAuthentication]
     permission_classes = [permissions.AllowAny]
 
     def get(self, request):

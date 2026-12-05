@@ -1,4 +1,11 @@
-import { apiClient, isDemoModeActive, simulateDelay, simulateMutationDelay, notifyDemoMutation } from '@/services/api'
+import {
+  apiClient,
+  clearStoredAuth,
+  isDemoModeActive,
+  simulateDelay,
+  simulateMutationDelay,
+  notifyDemoMutation,
+} from '@/services/api'
 import { currentUser } from '@/mock/data'
 import type { User } from '@/types'
 
@@ -28,12 +35,21 @@ interface AuthResponse {
   }
 }
 
+function extractAuthErrorMessage(err: any, fallback: string): string {
+  const data = err?.response?.data
+  if (typeof data?.message === 'string' && data.message.trim()) return data.message
+  if (typeof data?.detail === 'string' && data.detail.trim()) return data.detail
+  if (typeof data === 'string' && data.trim()) return data
+  return fallback
+}
+
 /**
  * User login.
  * Authenticates against Neon PostgreSQL via Django REST Framework.
  * Never creates dummy user or mock token in live mode.
  */
 export async function login(credentials: LoginCredentials): Promise<AuthResponse> {
+  clearStoredAuth()
   try {
     const res = await apiClient.post<AuthResponse>('/auth/login/', {
       email: credentials.email,
@@ -52,12 +68,7 @@ export async function login(credentials: LoginCredentials): Promise<AuthResponse
       return res.data
     }
   } catch (err: any) {
-    const message =
-      err.response?.data?.message ||
-      err.response?.data?.detail ||
-      (typeof err.response?.data === 'string' ? err.response.data : null) ||
-      'Invalid email or password.'
-    throw new Error(message)
+    throw new Error(extractAuthErrorMessage(err, 'Invalid email or password.'))
   }
 
   // Only reached in explicit demo mode
@@ -79,6 +90,7 @@ export async function login(credentials: LoginCredentials): Promise<AuthResponse
  * Registers against real Django backend and creates organization in PostgreSQL.
  */
 export async function register(data: RegisterData): Promise<AuthResponse> {
+  clearStoredAuth()
   try {
     const res = await apiClient.post<AuthResponse>('/auth/register/', {
       name: data.name,
@@ -99,12 +111,7 @@ export async function register(data: RegisterData): Promise<AuthResponse> {
       return res.data
     }
   } catch (err: any) {
-    const message =
-      err.response?.data?.message ||
-      err.response?.data?.detail ||
-      (typeof err.response?.data === 'string' ? err.response.data : null) ||
-      'Registration failed.'
-    throw new Error(message)
+    throw new Error(extractAuthErrorMessage(err, 'Registration failed.'))
   }
 
   if (isDemoModeActive()) {
@@ -188,6 +195,47 @@ export async function getCurrentUser(): Promise<User | null> {
 }
 
 /**
+ * Update the currently authenticated user's profile.
+ */
+export async function updateCurrentUser(data: { name?: string; email?: string }): Promise<User> {
+  try {
+    const res = await apiClient.patch<User>('/auth/me/', data)
+    if (res.data && res.data.id) {
+      localStorage.setItem(USER_KEY, JSON.stringify(res.data))
+      return res.data
+    }
+    throw new Error('Failed to update profile.')
+  } catch (err: any) {
+    const msg =
+      err.response?.data?.message ||
+      err.response?.data?.email?.[0] ||
+      err.response?.data?.name?.[0] ||
+      err.message ||
+      'Failed to update profile.'
+    throw new Error(msg)
+  }
+}
+
+/**
+ * Change password for the currently authenticated user.
+ */
+export async function changePassword(oldPassword: string, newPassword: string): Promise<void> {
+  try {
+    await apiClient.post('/auth/change-password/', {
+      old_password: oldPassword,
+      new_password: newPassword,
+    })
+  } catch (err: any) {
+    const msg =
+      err.response?.data?.message ||
+      err.response?.data?.new_password?.[0] ||
+      err.response?.data?.old_password?.[0] ||
+      'Failed to change password.'
+    throw new Error(msg)
+  }
+}
+
+/**
  * Check if the user is currently authenticated.
  */
 export function isAuthenticated(): boolean {
@@ -199,6 +247,8 @@ export const authService = {
   register,
   logout,
   getCurrentUser,
+  updateCurrentUser,
+  changePassword,
   isAuthenticated,
 }
 

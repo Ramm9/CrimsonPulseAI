@@ -24,6 +24,9 @@ export interface Organization {
   name: string
   slug: string
   plan: 'free' | 'pro' | 'enterprise'
+  retentionDays?: number
+  retention_days?: number
+  preferences?: Record<string, any>
   createdAt: string
 }
 
@@ -407,6 +410,57 @@ export interface ContractViolation {
   detectedAt: string
 }
 
+export interface AIHypothesis {
+  id: string
+  title: string
+  confidence: number
+  description: string
+  evidence: string[]
+  status: 'confirmed' | 'investigating' | 'ruled_out'
+}
+
+export interface RAGSourceRef {
+  type: 'rag_chunk' | 'telemetry_event' | 'anomaly' | string
+  chunkId?: string
+  documentId?: string
+  docType?: string
+  repoName?: string
+  sourcePath?: string
+  location?: string
+  symbolName?: string
+  similarity?: number
+  eventId?: string
+  statusCode?: number
+  anomalyId?: string
+  detectorSource?: string
+  timestamp?: string
+  origin?: string
+}
+
+export interface RAGIndexedSource {
+  documentId: string
+  title: string
+  repoName: string
+  sourcePath: string
+  docType: string
+  docVersion: number
+  projectId?: string | null
+  lastIndexedAt?: string | null
+  chunkCount: number
+}
+
+export interface RAGStatusSummary {
+  geminiEnabled: boolean
+  geminiConfigured: boolean
+  generationModel: string
+  embeddingModel: string
+  embeddingDimensions: number
+  documentsCount: number
+  chunksCount: number
+  embeddedCompatibleChunks: number
+  unembeddedOrStaleChunks: number
+}
+
 export interface AIInvestigation {
   id: string
   incidentId: string
@@ -414,6 +468,10 @@ export interface AIInvestigation {
   evidenceCards: EvidenceCard[]
   suggestedActions: string[]
   debugChecklist: DebugChecklistItem[]
+  hypotheses?: AIHypothesis[]
+  suggestedQuestions?: string[]
+  indexedSources?: RAGIndexedSource[]
+  ragStatus?: RAGStatusSummary
   createdAt: string
 }
 
@@ -422,7 +480,15 @@ export interface AIMessage {
   role: 'user' | 'assistant'
   content: string
   timestamp: string
-  evidenceRefs?: string[]
+  evidenceRefs?: Array<string | RAGSourceRef>
+  modelUsed?: string
+  tokenUsage?: {
+    promptTokens?: number
+    candidatesTokens?: number
+    totalTokens?: number
+    thoughtsTokens?: number
+  }
+  retrievalMetadata?: Record<string, any>
 }
 
 export interface EvidenceCard {
@@ -458,6 +524,8 @@ export interface ApiKey {
   name: string
   key: string
   prefix: string
+  projectId?: string
+  projectName?: string
   createdAt: string
   lastUsed?: string
   status: 'active' | 'revoked'

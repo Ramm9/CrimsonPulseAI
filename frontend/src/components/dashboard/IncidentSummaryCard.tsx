@@ -3,9 +3,13 @@ import { Link } from 'react-router-dom'
 import type { Incident, IncidentSeverity } from '@/types'
 import { cn } from '@/utils/cn'
 import { formatRelativeTime } from '@/utils/helpers'
+import { Skeleton } from '@/components/shared/SkeletonLoader'
 
 interface IncidentSummaryCardProps {
   incidents: Incident[]
+  loading?: boolean
+  hasTelemetry?: boolean
+  error?: string | null
   className?: string
 }
 
@@ -23,7 +27,13 @@ const severityLabel: Record<IncidentSeverity, string> = {
   low: 'Low',
 }
 
-export function IncidentSummaryCard({ incidents, className }: IncidentSummaryCardProps) {
+export function IncidentSummaryCard({
+  incidents,
+  loading = false,
+  hasTelemetry = true,
+  error = null,
+  className,
+}: IncidentSummaryCardProps) {
   const displayedIncidents = incidents.slice(0, 4)
 
   return (
@@ -36,16 +46,31 @@ export function IncidentSummaryCard({ incidents, className }: IncidentSummaryCar
           </p>
         </div>
         <span className="rounded-full bg-cp-secondary px-2.5 py-0.5 text-xs font-mono font-medium text-cp-text-secondary">
-          {incidents.length} open
+          {loading ? '— open' : `${incidents.length} open`}
         </span>
       </div>
 
       <div className="flex-1 space-y-1">
-        {displayedIncidents.length === 0 ? (
+        {loading ? (
+          <div className="space-y-3 py-2" data-testid="incident-summary-loading">
+            <Skeleton className="h-14 w-full rounded-lg" />
+            <Skeleton className="h-14 w-full rounded-lg" />
+            <Skeleton className="h-14 w-full rounded-lg" />
+          </div>
+        ) : error ? (
           <div className="flex flex-col items-center justify-center py-8 text-center text-xs text-cp-text-secondary">
-            <p className="font-medium text-cp-text">No Open Incidents</p>
+            <p className="font-medium text-cp-critical">Unable to Load Incidents</p>
+            <p className="mt-1 text-[11px] text-cp-text-secondary">{error}</p>
+          </div>
+        ) : displayedIncidents.length === 0 ? (
+          <div className="flex flex-col items-center justify-center py-8 text-center text-xs text-cp-text-secondary">
+            <p className="font-medium text-cp-text">
+              {hasTelemetry ? 'No Open Incidents' : 'No Telemetry Available'}
+            </p>
             <p className="mt-1 text-[11px] text-cp-text-secondary">
-              All monitored service endpoints are operating normally.
+              {hasTelemetry
+                ? 'No unresolved incident alerts for the active project and environment.'
+                : 'No telemetry recorded in the selected scope to trigger or evaluate incidents.'}
             </p>
           </div>
         ) : (

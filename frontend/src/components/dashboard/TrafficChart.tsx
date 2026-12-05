@@ -110,7 +110,7 @@ function AnomalyDot({ cx, cy, payload }: DiamondDotProps) {
       <polygon
         points={`${cx},${cy - 8} ${cx + 6},${cy} ${cx},${cy + 8} ${cx - 6},${cy}`}
         fill="#E63946"
-        stroke="#090A0D"
+        stroke="rgb(var(--cp-card))"
         strokeWidth={1.5}
       />
       <polygon
@@ -125,7 +125,8 @@ function AnomalyDot({ cx, cy, payload }: DiamondDotProps) {
 
 export function TrafficChart({ data, anomalies = [], timeRange = '24h', className }: TrafficChartProps) {
   const chartData: ChartDataPoint[] = useMemo(() => {
-    const isMultiDay = timeRange === '7d' || timeRange === '30d'
+    const trNorm = timeRange.toLowerCase()
+    const isMultiDay = trNorm === '7d' || trNorm === '30d'
 
     return data.map((d, index) => {
       const date = new Date(d.timestamp)
@@ -163,9 +164,9 @@ export function TrafficChart({ data, anomalies = [], timeRange = '24h', classNam
     <div className={cn('relative h-[340px] w-full', className)}>
       {!hasTraffic && (
         <div className="absolute inset-0 z-10 flex flex-col items-center justify-center rounded-xl bg-cp-card/60 backdrop-blur-[1px]">
-          <p className="text-sm font-medium text-cp-text">No traffic recorded</p>
+          <p className="text-sm font-medium text-cp-text">No Telemetry Available</p>
           <p className="mt-1 text-xs text-cp-text-secondary">
-            No API events captured for the selected project and environment in this window.
+            No API events captured for the selected project, environment, and {timeRange.toUpperCase()} window.
           </p>
         </div>
       )}
@@ -187,21 +188,21 @@ export function TrafficChart({ data, anomalies = [], timeRange = '24h', classNam
 
           <CartesianGrid
             strokeDasharray="3 3"
-            stroke="#292C35"
+            stroke="rgb(var(--cp-border))"
             vertical={false}
           />
 
           <XAxis
             dataKey="hour"
-            tick={{ fill: '#969AA5', fontSize: 11 }}
+            tick={{ fill: 'rgb(var(--cp-text-secondary))', fontSize: 11 }}
             tickLine={false}
-            axisLine={{ stroke: '#292C35' }}
+            axisLine={{ stroke: 'rgb(var(--cp-border))' }}
             interval="preserveStartEnd"
           />
 
           <YAxis
             yAxisId="left"
-            tick={{ fill: '#969AA5', fontSize: 11 }}
+            tick={{ fill: 'rgb(var(--cp-text-secondary))', fontSize: 11 }}
             tickLine={false}
             axisLine={false}
             tickFormatter={(v: number) => formatNumber(v)}
@@ -210,7 +211,7 @@ export function TrafficChart({ data, anomalies = [], timeRange = '24h', classNam
           <YAxis
             yAxisId="right"
             orientation="right"
-            tick={{ fill: '#969AA5', fontSize: 11 }}
+            tick={{ fill: 'rgb(var(--cp-text-secondary))', fontSize: 11 }}
             tickLine={false}
             axisLine={false}
             tickFormatter={(v: number) => `${v}ms`}
@@ -239,7 +240,7 @@ export function TrafficChart({ data, anomalies = [], timeRange = '24h', classNam
             strokeWidth={1.5}
             fill="url(#requestsGradient)"
             dot={false}
-            activeDot={{ r: 4, fill: '#969AA5', stroke: '#090A0D', strokeWidth: 2 }}
+            activeDot={{ r: 4, fill: '#969AA5', stroke: 'rgb(var(--cp-card))', strokeWidth: 2 }}
           />
 
           {/* P95 Latency line */}
@@ -251,7 +252,7 @@ export function TrafficChart({ data, anomalies = [], timeRange = '24h', classNam
             stroke="#E63946"
             strokeWidth={2}
             dot={false}
-            activeDot={{ r: 4, fill: '#E63946', stroke: '#090A0D', strokeWidth: 2 }}
+            activeDot={{ r: 4, fill: '#E63946', stroke: 'rgb(var(--cp-card))', strokeWidth: 2 }}
           />
 
           {/* Anomaly scatter markers */}

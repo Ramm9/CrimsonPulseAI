@@ -977,15 +977,6 @@ export const notifications: Notification[] = [
     createdAt: subHours(now, 4).toISOString(),
   },
   {
-    id: 'notif_04',
-    type: 'contract',
-    title: 'Contract Violations Found',
-    message: '5 new violations detected in Nexus Commerce API spec v2.1.0.',
-    read: false,
-    createdAt: subDays(now, 1).toISOString(),
-    link: '/contracts/spec_01',
-  },
-  {
     id: 'notif_05',
     type: 'incident',
     title: 'High: Auth Token Expiry Flood',

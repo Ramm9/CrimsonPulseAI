@@ -125,6 +125,14 @@ class LiveTrafficFeedView(APIView):
         if env_param and env_param.lower() != 'all':
             base_qs = base_qs.filter(environment=env_param.strip().lower())
 
+        endpoint_param = (
+            request.query_params.get('endpointId')
+            or request.query_params.get('endpoint_id')
+            or ''
+        ).strip()
+        if endpoint_param and endpoint_param != 'all':
+            base_qs = base_qs.filter(endpoint_id=endpoint_param)
+
         # Overall latest telemetry event for SDK connectivity / staleness (ignores search/method/timeRange)
         overall_latest = base_qs.order_by('-timestamp').first() if include_meta else None
 

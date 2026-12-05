@@ -246,10 +246,10 @@ export function AnomalyDetailsPage() {
               <div className="h-72">
                 <ResponsiveContainer width="100%" height="100%">
                   <LineChart data={timelineData}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#292C35" vertical={false} />
-                    <XAxis dataKey="time" stroke="#969AA5" fontSize={11} tickLine={false} />
-                    <YAxis stroke="#969AA5" fontSize={11} tickLine={false} />
-                    <Tooltip contentStyle={{ backgroundColor: '#1D2028', borderColor: '#292C35' }} />
+                    <CartesianGrid strokeDasharray="3 3" stroke="rgb(var(--cp-border))" vertical={false} />
+                    <XAxis dataKey="time" stroke="rgb(var(--cp-text-secondary))" fontSize={11} tickLine={false} />
+                    <YAxis stroke="rgb(var(--cp-text-secondary))" fontSize={11} tickLine={false} />
+                    <Tooltip contentStyle={{ backgroundColor: 'rgb(var(--cp-elevated))', borderColor: 'rgb(var(--cp-border))', color: 'rgb(var(--cp-text))' }} />
                     <Line
                       type="monotone"
                       dataKey="baseline"

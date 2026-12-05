@@ -1,6 +1,7 @@
 import type { TelemetryEvent } from '@/types'
 
 export const MAX_BUFFER_SIZE = 100
+export const MAX_API_FETCH_LIMIT = 200
 
 export interface FreshnessThresholds {
   /** Telemetry newer than this threshold is considered actively Receiving (seconds). */
@@ -310,4 +311,39 @@ export function computeIncrementalSinceCreated(
     return new Date(highWaterMs - overlapMs).toISOString()
   }
   return undefined
+}
+
+/**
+ * Formats average latency without conflating missing/zero application observations
+ * with a genuine 0 ms latency measurement.
+ */
+export function formatAvgLatencyDisplay(avgLatencyMs: number, appCount: number): string {
+  if (!Number.isFinite(appCount) || appCount <= 0) {
+    return '—'
+  }
+  if (!Number.isFinite(avgLatencyMs)) {
+    return '—'
+  }
+  return `${avgLatencyMs} ms`
+}
+
+/**
+ * Condenses a multi-line or verbose error string into a clean single-line row summary
+ * so the table row never duplicates the full expanded error block.
+ */
+export function summarizeEventError(
+  error?: string | null,
+  maxLength = 96,
+): { summary: string; isTruncated: boolean } {
+  const normalized = (error || '').replace(/\s+/g, ' ').trim()
+  if (!normalized) {
+    return { summary: '', isTruncated: false }
+  }
+  if (normalized.length <= maxLength) {
+    return { summary: normalized, isTruncated: false }
+  }
+  return {
+    summary: `${normalized.slice(0, Math.max(12, maxLength - 3)).trimEnd()}...`,
+    isTruncated: true,
+  }
 }

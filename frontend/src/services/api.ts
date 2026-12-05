@@ -8,7 +8,7 @@ import { useAppStore } from '@/store/appStore'
  */
 export const apiClient = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api/v1',
-  timeout: 15_000,
+  timeout: 30_000,
   headers: {
     'Content-Type': 'application/json',
   },
@@ -22,10 +22,32 @@ export function isDemoModeActive(): boolean {
   return import.meta.env.VITE_DATA_MODE === 'demo'
 }
 
-// Request interceptor — attach auth token
+const PUBLIC_AUTH_ROUTES = ['/auth/login', '/auth/register', '/auth/refresh', '/health']
+
+export function isPublicAuthRoute(url?: string): boolean {
+  const reqUrl = String(url || '')
+  return PUBLIC_AUTH_ROUTES.some((route) => reqUrl.includes(route))
+}
+
+export function clearStoredAuth(): void {
+  if (typeof localStorage === 'undefined') return
+  localStorage.removeItem('cp_auth_token')
+  localStorage.removeItem('cp_refresh_token')
+  localStorage.removeItem('cp_user')
+  localStorage.removeItem('cp_auth')
+  localStorage.removeItem('cp_authenticated')
+}
+
+// Request interceptor — attach auth token (never on public login/register/refresh/health endpoints)
 apiClient.interceptors.request.use(
   (config) => {
-    const token = localStorage.getItem('cp_auth_token')
+    if (isPublicAuthRoute(config.url)) {
+      if (config.headers && 'Authorization' in config.headers) {
+        delete config.headers.Authorization
+      }
+      return config
+    }
+    const token = typeof localStorage !== 'undefined' ? localStorage.getItem('cp_auth_token') : null
     if (token) {
       config.headers.Authorization = `Bearer ${token}`
     }
@@ -34,22 +56,59 @@ apiClient.interceptors.request.use(
   (error) => Promise.reject(error),
 )
 
-// Response interceptor — handle common errors & connection tracking
+let refreshPromise: Promise<string | null> | null = null
+
+async function refreshAccessToken(): Promise<string | null> {
+  if (typeof localStorage === 'undefined') return null
+  const refresh = localStorage.getItem('cp_refresh_token')
+  if (!refresh) return null
+
+  if (!refreshPromise) {
+    const baseURL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api/v1'
+    refreshPromise = axios
+      .post<{ access?: string; refresh?: string }>(`${baseURL}/auth/refresh/`, { refresh }, { timeout: 10_000 })
+      .then((res) => {
+        const nextAccess = res.data?.access
+        if (!nextAccess) return null
+        localStorage.setItem('cp_auth_token', nextAccess)
+        if (res.data?.refresh) {
+          localStorage.setItem('cp_refresh_token', res.data.refresh)
+        }
+        return nextAccess
+      })
+      .catch(() => null)
+      .finally(() => {
+        refreshPromise = null
+      })
+  }
+
+  return refreshPromise
+}
+
+// Response interceptor — handle token refresh, common errors & connection tracking
 apiClient.interceptors.response.use(
   (response) => {
-    // If backend replied with valid response, backend is connected
     useAppStore.getState().setBackendConnected(true)
     return response
   },
-  (error) => {
-    // Detect network / connection refusal
+  async (error) => {
     if (!error.response || error.code === 'ERR_NETWORK' || error.code === 'ECONNREFUSED') {
       useAppStore.getState().setBackendConnected(false)
     }
 
-    if (error.response?.status === 401) {
-      localStorage.removeItem('cp_auth_token')
-      // Could dispatch a logout event here
+    const originalRequest = error.config as (typeof error.config & { _retry?: boolean }) | undefined
+    const isAuthRoute = isPublicAuthRoute(originalRequest?.url)
+
+    if (error.response?.status === 401 && originalRequest && !originalRequest._retry && !isAuthRoute) {
+      originalRequest._retry = true
+      const nextToken = await refreshAccessToken()
+      if (nextToken) {
+        originalRequest.headers = originalRequest.headers || {}
+        originalRequest.headers.Authorization = `Bearer ${nextToken}`
+        return apiClient(originalRequest)
+      }
+
+      clearStoredAuth()
     }
     return Promise.reject(error)
   },

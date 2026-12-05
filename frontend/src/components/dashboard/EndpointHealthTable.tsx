@@ -1,14 +1,18 @@
 import { useState, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ChevronUp, ChevronDown, Filter, Info } from 'lucide-react'
-import type { Endpoint, HttpMethod } from '@/types'
+import { ChevronUp, ChevronDown, Filter } from 'lucide-react'
+import type { Endpoint } from '@/types'
 import { cn } from '@/utils/cn'
 import { formatNumber, formatLatency, formatPercentage } from '@/utils/helpers'
+import { normalizeEndpointHealth } from '@/utils/dashboard'
 import { MethodBadge } from '@/components/shared/MethodBadge'
 import { HealthBadge } from '@/components/shared/HealthBadge'
 
 interface EndpointHealthTableProps {
   endpoints: Endpoint[]
+  hasTelemetry?: boolean
+  environment?: string
+  timeRange?: string
   className?: string
 }
 
@@ -22,7 +26,13 @@ const healthOrder: Record<string, number> = {
   unknown: 3,
 }
 
-export function EndpointHealthTable({ endpoints, className }: EndpointHealthTableProps) {
+export function EndpointHealthTable({
+  endpoints,
+  hasTelemetry = true,
+  environment,
+  timeRange,
+  className,
+}: EndpointHealthTableProps) {
   const navigate = useNavigate()
   const [sortKey, setSortKey] = useState<SortKey>('requestCount')
   const [sortDir, setSortDir] = useState<SortDirection>('desc')
@@ -63,7 +73,7 @@ export function EndpointHealthTable({ endpoints, className }: EndpointHealthTabl
           cmp = a.errorRate - b.errorRate
           break
         case 'health':
-          cmp = healthOrder[a.health] - healthOrder[b.health]
+          cmp = healthOrder[normalizeEndpointHealth(a)] - healthOrder[normalizeEndpointHealth(b)]
           break
       }
       return sortDir === 'asc' ? cmp : -cmp
@@ -116,15 +126,15 @@ export function EndpointHealthTable({ endpoints, className }: EndpointHealthTabl
         </label>
       </div>
 
-      <div className="overflow-x-auto">
-        <table className="w-full text-sm">
+      <div className="w-full overflow-x-auto lg:overflow-x-visible">
+        <table className="w-full table-auto text-sm">
           <thead>
             <tr className="border-b border-cp-border">
-              <th className="px-4 py-3 text-left text-[11px] font-medium uppercase tracking-wider text-cp-text-secondary">
+              <th className="w-24 whitespace-nowrap px-4 py-3 text-left text-[11px] font-medium uppercase tracking-wider text-cp-text-secondary">
                 Method
               </th>
               <th
-                className="cursor-pointer px-4 py-3 text-left text-[11px] font-medium uppercase tracking-wider text-cp-text-secondary hover:text-cp-text"
+                className="cursor-pointer whitespace-nowrap px-4 py-3 text-left text-[11px] font-medium uppercase tracking-wider text-cp-text-secondary hover:text-cp-text"
                 onClick={() => handleSort('path')}
               >
                 <span className="inline-flex items-center gap-1">
@@ -132,7 +142,7 @@ export function EndpointHealthTable({ endpoints, className }: EndpointHealthTabl
                 </span>
               </th>
               <th
-                className="cursor-pointer px-4 py-3 text-right text-[11px] font-medium uppercase tracking-wider text-cp-text-secondary hover:text-cp-text"
+                className="w-28 lg:w-36 cursor-pointer whitespace-nowrap px-4 py-3 text-right text-[11px] font-medium uppercase tracking-wider text-cp-text-secondary hover:text-cp-text"
                 onClick={() => handleSort('requestCount')}
               >
                 <span className="inline-flex items-center justify-end gap-1">
@@ -140,7 +150,7 @@ export function EndpointHealthTable({ endpoints, className }: EndpointHealthTabl
                 </span>
               </th>
               <th
-                className="cursor-pointer px-4 py-3 text-right text-[11px] font-medium uppercase tracking-wider text-cp-text-secondary hover:text-cp-text"
+                className="w-32 lg:w-40 cursor-pointer whitespace-nowrap px-4 py-3 text-right text-[11px] font-medium uppercase tracking-wider text-cp-text-secondary hover:text-cp-text"
                 onClick={() => handleSort('p95Latency')}
               >
                 <span className="inline-flex items-center justify-end gap-1">
@@ -148,7 +158,7 @@ export function EndpointHealthTable({ endpoints, className }: EndpointHealthTabl
                 </span>
               </th>
               <th
-                className="cursor-pointer px-4 py-3 text-right text-[11px] font-medium uppercase tracking-wider text-cp-text-secondary hover:text-cp-text"
+                className="w-28 lg:w-36 cursor-pointer whitespace-nowrap px-4 py-3 text-right text-[11px] font-medium uppercase tracking-wider text-cp-text-secondary hover:text-cp-text"
                 onClick={() => handleSort('errorRate')}
               >
                 <span className="inline-flex items-center justify-end gap-1">
@@ -156,7 +166,7 @@ export function EndpointHealthTable({ endpoints, className }: EndpointHealthTabl
                 </span>
               </th>
               <th
-                className="cursor-pointer px-4 py-3 text-left text-[11px] font-medium uppercase tracking-wider text-cp-text-secondary hover:text-cp-text"
+                className="w-32 lg:w-40 cursor-pointer whitespace-nowrap px-4 py-3 text-left text-[11px] font-medium uppercase tracking-wider text-cp-text-secondary hover:text-cp-text"
                 onClick={() => handleSort('health')}
               >
                 <span className="inline-flex items-center gap-1">
@@ -168,46 +178,62 @@ export function EndpointHealthTable({ endpoints, className }: EndpointHealthTabl
           <tbody>
             {sortedEndpoints.length === 0 ? (
               <tr>
-                <td colSpan={6} className="px-4 py-8 text-center text-xs text-cp-text-secondary">
-                  No discovery endpoints found matching the active filter and environment.
+                <td colSpan={6} className="px-4 py-10 text-center text-xs text-cp-text-secondary">
+                  {endpoints.length === 0 && !hasTelemetry ? (
+                    <div className="space-y-1">
+                      <p className="font-medium text-cp-text">No Telemetry Available</p>
+                      <p>
+                        No endpoint telemetry recorded
+                        {environment ? ` in ${environment}` : ''}
+                        {timeRange ? ` for the ${timeRange.toUpperCase()} window` : ''}. Insufficient data to classify endpoint health.
+                      </p>
+                    </div>
+                  ) : endpoints.length > 0 ? (
+                    'No endpoints match the active method filter (try disabling "Hide CORS Preflight").'
+                  ) : (
+                    'No discovery endpoints observed in the selected project, environment, and time window.'
+                  )}
                 </td>
               </tr>
             ) : (
-              sortedEndpoints.map((endpoint) => (
-                <tr
-                  key={endpoint.id}
-                  onClick={() => {
-                    navigate(`/api-explorer/${endpoint.id}`)
-                  }}
-                  className="group cursor-pointer border-b border-cp-border/50 transition-colors hover:bg-cp-elevated/50"
-                >
-                  <td className="px-4 py-3">
-                    <MethodBadge method={endpoint.method} />
-                  </td>
-                  <td className="px-4 py-3 font-mono text-sm text-cp-text group-hover:text-cp-crimson transition-colors">
-                    {endpoint.path}
-                  </td>
-                  <td className="px-4 py-3 text-right font-mono text-sm text-cp-text-secondary">
-                    {formatNumber(endpoint.requestCount)}
-                  </td>
-                  <td className="px-4 py-3 text-right font-mono text-sm text-cp-text-secondary">
-                    {formatLatency(endpoint.p95Latency)}
-                  </td>
-                  <td className="px-4 py-3 text-right font-mono text-sm text-cp-text-secondary">
-                    {formatPercentage(endpoint.errorRate)}
-                  </td>
-                  <td className="px-4 py-3">
-                    <div className="group/health relative inline-flex items-center gap-1.5">
-                      <HealthBadge status={endpoint.health} />
-                      {endpoint.healthReason && (
-                        <div className="pointer-events-none absolute right-0 bottom-full z-50 mb-2 w-52 rounded-lg border border-cp-border bg-cp-elevated p-2 text-[11px] font-normal normal-case tracking-normal text-cp-text shadow-xl opacity-0 transition-opacity group-hover/health:opacity-100">
-                          {endpoint.healthReason}
-                        </div>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ))
+              sortedEndpoints.map((endpoint) => {
+                const effectiveHealth = normalizeEndpointHealth(endpoint)
+                return (
+                  <tr
+                    key={endpoint.id}
+                    onClick={() => {
+                      navigate(`/api-explorer/${endpoint.id}`)
+                    }}
+                    className="group cursor-pointer border-b border-cp-border/50 transition-colors hover:bg-cp-elevated/50"
+                  >
+                    <td className="whitespace-nowrap px-4 py-3">
+                      <MethodBadge method={endpoint.method} />
+                    </td>
+                    <td className="min-w-[180px] break-all sm:break-words px-4 py-3 font-mono text-sm text-cp-text group-hover:text-cp-crimson transition-colors">
+                      {endpoint.path}
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3 text-right font-mono text-sm text-cp-text-secondary">
+                      {formatNumber(endpoint.requestCount)}
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3 text-right font-mono text-sm text-cp-text-secondary">
+                      {formatLatency(endpoint.p95Latency)}
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3 text-right font-mono text-sm text-cp-text-secondary">
+                      {formatPercentage(endpoint.errorRate)}
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3">
+                      <div className="group/health relative inline-flex items-center gap-1.5">
+                        <HealthBadge status={effectiveHealth} />
+                        {endpoint.healthReason && (
+                          <div className="pointer-events-none absolute right-0 bottom-full z-50 mb-2 w-52 rounded-lg border border-cp-border bg-cp-elevated p-2 text-[11px] font-normal normal-case tracking-normal text-cp-text shadow-xl opacity-0 transition-opacity group-hover/health:opacity-100">
+                            {endpoint.healthReason}
+                          </div>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                )
+              })
             )}
           </tbody>
         </table>

@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useRef } from 'react'
+import { useState, useMemo, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -11,30 +11,23 @@ import {
   BarChart3,
   AlertTriangle,
   Trash2,
-  FileCode,
   ArrowRight,
   Sparkles,
   ShieldCheck,
   Copy,
   Check,
-  Upload,
-  Info,
-  Key,
-  Code2,
   CheckCircle2,
   X,
-  FileText,
-  AlertCircle,
-  ExternalLink,
+  Radio,
 } from 'lucide-react'
 import { cn } from '@/utils/cn'
 import { formatNumber, formatPercentage } from '@/utils/helpers'
+import { isMaskedOrUnrecoverableKey } from '@/utils/projects'
 import { SearchInput } from '@/components/shared/SearchInput'
 import { HealthBadge } from '@/components/shared/HealthBadge'
 import { Modal } from '@/components/shared/Modal'
 import { useAppStore } from '@/store/appStore'
 import { projectService } from '@/services/projectService'
-import { contractService } from '@/services/contractService'
 import type { Project, EnvironmentType } from '@/types'
 
 const environmentColors: Record<EnvironmentType, { bg: string; text: string; label: string }> = {
@@ -138,300 +131,6 @@ function DeleteConfirmModal({
           Delete
         </button>
       </div>
-    </Modal>
-  )
-}
-
-/**
- * In-page OpenAPI Spec Import Modal with file upload, raw text, syntax validation,
- * and endpoint registration status.
- */
-function ImportOpenApiModal({
-  open,
-  onClose,
-  projects,
-  onSuccess,
-}: {
-  open: boolean
-  onClose: () => void
-  projects: Project[]
-  onSuccess: () => void
-}) {
-  const navigate = useNavigate()
-  const [projectId, setProjectId] = useState<string>(projects[0]?.id || '')
-  const [specName, setSpecName] = useState('OpenAPI Contract Spec')
-  const [specVersion, setSpecVersion] = useState('1.0.0')
-  const [inputMode, setInputMode] = useState<'file' | 'raw'>('file')
-  const [file, setFile] = useState<File | null>(null)
-  const [rawText, setRawText] = useState('')
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [successStats, setSuccessStats] = useState<{
-    specName: string
-    version: string
-    operationsParsed: number
-    endpointsRegistered: number
-    duplicatesSkipped: number
-  } | null>(null)
-
-  useEffect(() => {
-    if (projects.length > 0 && !projectId) {
-      setProjectId(projects[0].id)
-    }
-  }, [projects, projectId])
-
-  const handleReset = () => {
-    setFile(null)
-    setRawText('')
-    setError(null)
-    setSuccessStats(null)
-  }
-
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setError(null)
-    if (e.target.files && e.target.files[0]) {
-      const selected = e.target.files[0]
-      if (selected.size > 5 * 1024 * 1024) {
-        setError('File size exceeds the 5MB maximum limit.')
-        return
-      }
-      setFile(selected)
-      if (!specName || specName === 'OpenAPI Contract Spec') {
-        const cleanName = selected.name.replace(/\.(json|yaml|yml)$/i, '')
-        setSpecName(cleanName.charAt(0).toUpperCase() + cleanName.slice(1))
-      }
-    }
-  }
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    setError(null)
-
-    if (inputMode === 'file' && !file) {
-      setError('Please choose an OpenAPI spec file (.json, .yaml, or .yml).')
-      return
-    }
-    if (inputMode === 'raw' && !rawText.trim()) {
-      setError('Please paste your OpenAPI spec content in JSON or YAML format.')
-      return
-    }
-
-    try {
-      setLoading(true)
-      const res = await contractService.uploadSpec({
-        projectId: projectId || undefined,
-        name: specName.trim() || 'OpenAPI Spec',
-        version: specVersion.trim() || '1.0.0',
-        file: inputMode === 'file' && file ? file : undefined,
-        content: inputMode === 'raw' ? rawText : undefined,
-      })
-
-      setSuccessStats({
-        specName: res.name || specName,
-        version: res.version || specVersion,
-        operationsParsed: res.operationsParsed ?? res.endpointCount ?? 0,
-        endpointsRegistered: res.endpointsRegistered ?? res.endpointCount ?? 0,
-        duplicatesSkipped: res.duplicatesSkipped ?? 0,
-      })
-      onSuccess()
-    } catch (err: any) {
-      setError(err.message || 'Failed to parse and import OpenAPI specification.')
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  return (
-    <Modal
-      open={open}
-      onClose={() => {
-        handleReset()
-        onClose()
-      }}
-      title="Import OpenAPI Specification"
-      size="lg"
-    >
-      {successStats ? (
-        <div className="space-y-4 py-2">
-          <div className="flex items-center gap-3 rounded-lg border border-emerald-500/20 bg-emerald-500/10 p-4 text-emerald-400">
-            <CheckCircle2 className="h-6 w-6 shrink-0" />
-            <div>
-              <h4 className="text-sm font-semibold text-cp-text">Specification Imported Successfully</h4>
-              <p className="mt-0.5 text-xs text-cp-text-secondary">
-                {successStats.specName} (v{successStats.version}) registered with active contract baseline.
-              </p>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-3 gap-3 rounded-lg border border-cp-border bg-cp-secondary p-3 text-center">
-            <div>
-              <div className="text-lg font-bold font-mono text-cp-text">{successStats.operationsParsed}</div>
-              <div className="text-[11px] text-cp-text-secondary">Parsed Operations</div>
-            </div>
-            <div>
-              <div className="text-lg font-bold font-mono text-emerald-400">{successStats.endpointsRegistered}</div>
-              <div className="text-[11px] text-cp-text-secondary">Endpoints Registered</div>
-            </div>
-            <div>
-              <div className="text-lg font-bold font-mono text-cp-text-secondary">{successStats.duplicatesSkipped}</div>
-              <div className="text-[11px] text-cp-text-secondary">Duplicates Skipped</div>
-            </div>
-          </div>
-
-          <p className="text-xs text-cp-text-secondary">
-            Contract endpoints have been pre-registered into your endpoint inventory with initial status <span className="font-mono text-cp-text">unknown</span> until live telemetry is observed.
-          </p>
-
-          <div className="mt-6 flex justify-end gap-3 pt-2">
-            <button
-              onClick={() => {
-                handleReset()
-                onClose()
-              }}
-              className="rounded-lg border border-cp-border bg-cp-secondary px-4 py-2 text-sm font-medium text-cp-text transition-colors hover:bg-cp-elevated"
-            >
-              Close
-            </button>
-            <button
-              onClick={() => {
-                onClose()
-                navigate('/contracts')
-              }}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-cp-crimson px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-cp-red"
-            >
-              <span>View in Contract Validation</span>
-              <ArrowRight className="h-4 w-4" />
-            </button>
-          </div>
-        </div>
-      ) : (
-        <form onSubmit={handleSubmit} className="space-y-4">
-          {error && (
-            <div className="flex items-start gap-2.5 rounded-lg border border-cp-critical/30 bg-cp-critical/10 p-3 text-xs text-cp-critical">
-              <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-              <div className="flex-1 font-mono break-words">{error}</div>
-            </div>
-          )}
-
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div>
-              <label className="block text-xs font-medium text-cp-text">Target Project</label>
-              <select
-                value={projectId}
-                onChange={(e) => setProjectId(e.target.value)}
-                className="mt-1.5 w-full rounded-lg border border-cp-border bg-cp-secondary px-3 py-2 text-sm text-cp-text focus:border-cp-crimson/50 focus:outline-none focus:ring-1 focus:ring-cp-crimson/30"
-              >
-                {projects.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name} ({p.environment})
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-cp-text">Spec Version</label>
-              <input
-                type="text"
-                value={specVersion}
-                onChange={(e) => setSpecVersion(e.target.value)}
-                placeholder="1.0.0"
-                className="mt-1.5 w-full rounded-lg border border-cp-border bg-cp-secondary px-3 py-2 text-sm font-mono text-cp-text focus:border-cp-crimson/50 focus:outline-none focus:ring-1 focus:ring-cp-crimson/30"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-cp-text">Specification Name</label>
-            <input
-              type="text"
-              value={specName}
-              onChange={(e) => setSpecName(e.target.value)}
-              placeholder="e.g. Core API Spec"
-              className="mt-1.5 w-full rounded-lg border border-cp-border bg-cp-secondary px-3 py-2 text-sm text-cp-text focus:border-cp-crimson/50 focus:outline-none focus:ring-1 focus:ring-cp-crimson/30"
-            />
-          </div>
-
-          {/* Mode Switch */}
-          <div>
-            <div className="flex items-center justify-between">
-              <label className="block text-xs font-medium text-cp-text">Input Format</label>
-              <div className="flex rounded-md border border-cp-border p-0.5 text-xs">
-                <button
-                  type="button"
-                  onClick={() => setInputMode('file')}
-                  className={cn(
-                    'rounded px-2.5 py-1 font-medium transition-colors',
-                    inputMode === 'file'
-                      ? 'bg-cp-crimson text-white'
-                      : 'text-cp-text-secondary hover:text-cp-text'
-                  )}
-                >
-                  Upload File
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setInputMode('raw')}
-                  className={cn(
-                    'rounded px-2.5 py-1 font-medium transition-colors',
-                    inputMode === 'raw'
-                      ? 'bg-cp-crimson text-white'
-                      : 'text-cp-text-secondary hover:text-cp-text'
-                  )}
-                >
-                  Paste JSON / YAML
-                </button>
-              </div>
-            </div>
-
-            {inputMode === 'file' ? (
-              <div className="mt-2 flex flex-col items-center justify-center rounded-lg border border-dashed border-cp-border bg-cp-secondary/50 p-6 text-center hover:bg-cp-secondary transition-colors">
-                <Upload className="h-8 w-8 text-cp-text-secondary/60" />
-                <p className="mt-2 text-xs font-medium text-cp-text">
-                  {file ? file.name : 'Select an OpenAPI or Swagger file'}
-                </p>
-                <p className="text-[11px] text-cp-text-secondary">Supports JSON, YAML, or YML up to 5MB</p>
-                <label className="mt-3 inline-flex cursor-pointer items-center rounded-lg border border-cp-border bg-cp-secondary px-3 py-1.5 text-xs font-medium text-cp-text hover:bg-cp-elevated">
-                  <span>Browse File</span>
-                  <input
-                    type="file"
-                    accept=".json,.yaml,.yml"
-                    onChange={handleFileChange}
-                    className="sr-only"
-                  />
-                </label>
-              </div>
-            ) : (
-              <div className="mt-2">
-                <textarea
-                  rows={8}
-                  value={rawText}
-                  onChange={(e) => setRawText(e.target.value)}
-                  placeholder={`openapi: 3.0.0\ninfo:\n  title: Sample API\n  version: 1.0.0\npaths:\n  /api/v1/health:\n    get:\n      responses:\n        '200':\n          description: OK`}
-                  className="w-full rounded-lg border border-cp-border bg-cp-secondary p-3 font-mono text-xs text-cp-text focus:border-cp-crimson/50 focus:outline-none focus:ring-1 focus:ring-cp-crimson/30"
-                />
-              </div>
-            )}
-          </div>
-
-          <div className="mt-6 flex justify-end gap-3 pt-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-lg border border-cp-border bg-cp-secondary px-4 py-2 text-sm font-medium text-cp-text transition-colors hover:bg-cp-elevated"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={loading}
-              className="inline-flex items-center gap-2 rounded-lg bg-cp-crimson px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-cp-red disabled:opacity-50"
-            >
-              {loading ? 'Validating & Importing...' : 'Import Specification'}
-            </button>
-          </div>
-        </form>
-      )}
     </Modal>
   )
 }
@@ -547,10 +246,19 @@ function ApiKeyRevealModal({
 
   if (!project) return null
 
-  const keyToDisplay = project.fullKey || project.apiKey
+  const rawSecret = project.fullKey && !isMaskedOrUnrecoverableKey(project.fullKey) ? project.fullKey : null
+  const keyToDisplay = rawSecret || project.apiKey
 
   const handleCopy = () => {
-    navigator.clipboard.writeText(keyToDisplay)
+    if (!rawSecret) {
+      addToast({
+        type: 'warning',
+        title: 'Masked Key Only',
+        message: 'Plaintext secret is unavailable; rotate the key inside Project Details to generate a new secret.',
+      })
+      return
+    }
+    navigator.clipboard.writeText(rawSecret)
     setCopied(true)
     setTimeout(() => setCopied(false), 2000)
     addToast({
@@ -590,22 +298,25 @@ function ApiKeyRevealModal({
               value={keyToDisplay}
               className="flex-1 rounded-lg border border-cp-border bg-cp-secondary px-3 py-2 font-mono text-xs text-cp-text focus:outline-none"
             />
-            <button
-              onClick={handleCopy}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-cp-border bg-cp-card px-3 py-2 text-xs font-semibold text-cp-text hover:bg-cp-elevated transition-colors"
-            >
-              {copied ? (
-                <>
-                  <Check className="h-3.5 w-3.5 text-emerald-400" />
-                  <span className="text-emerald-400">Copied</span>
-                </>
-              ) : (
-                <>
-                  <Copy className="h-3.5 w-3.5" />
-                  <span>Copy</span>
-                </>
-              )}
-            </button>
+            {rawSecret && (
+              <button
+                type="button"
+                onClick={handleCopy}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-cp-border bg-cp-card px-3 py-2 text-xs font-semibold text-cp-text hover:bg-cp-elevated transition-colors"
+              >
+                {copied ? (
+                  <>
+                    <Check className="h-3.5 w-3.5 text-emerald-400" />
+                    <span className="text-emerald-400">Copied</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-3.5 w-3.5" />
+                    <span>Copy</span>
+                  </>
+                )}
+              </button>
+            )}
           </div>
         </div>
 
@@ -635,6 +346,7 @@ function ApiKeyRevealModal({
 export default function ProjectsPage() {
   const navigate = useNavigate()
   const addToast = useAppStore((s) => s.addToast)
+  const setStoreProjects = useAppStore((s) => s.setProjects)
 
   const [projects, setProjects] = useState<Project[]>([])
   const [loading, setLoading] = useState(true)
@@ -643,7 +355,6 @@ export default function ProjectsPage() {
   const [envFilter, setEnvFilter] = useState<EnvironmentType | 'all'>('all')
 
   const [createModalOpen, setCreateModalOpen] = useState(false)
-  const [openApiModalOpen, setOpenApiModalOpen] = useState(false)
   const [sdkSnippetModalOpen, setSdkSnippetModalOpen] = useState(false)
   const [createdProjectForReveal, setCreatedProjectForReveal] = useState<Project | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<Project | null>(null)
@@ -673,6 +384,9 @@ export default function ProjectsPage() {
         environment: eFilter === 'all' ? undefined : eFilter,
       })
       setProjects(data)
+      if (!sTerm && eFilter === 'all') {
+        setStoreProjects(data)
+      }
     } catch (err) {
       console.error('Failed to load projects:', err)
     } finally {
@@ -743,6 +457,8 @@ export default function ProjectsPage() {
         baseUrl: data.baseUrl.trim(),
       })
       setProjects((prev) => [created, ...prev])
+      const storeList = useAppStore.getState().projects
+      setStoreProjects([created, ...storeList.filter((p) => p.id !== created.id)])
       setCreateModalOpen(false)
       reset()
       setCreatedProjectForReveal(created)
@@ -771,6 +487,7 @@ export default function ProjectsPage() {
     try {
       await projectService.deleteProject(deleteTarget.id)
       setProjects((prev) => prev.filter((p) => p.id !== deleteTarget.id))
+      setStoreProjects(useAppStore.getState().projects.filter((p) => p.id !== deleteTarget.id))
       addToast({
         type: 'success',
         title: 'Project Deleted',
@@ -807,13 +524,6 @@ export default function ProjectsPage() {
               <span>Quickstart Guide</span>
             </button>
           )}
-          <button
-            onClick={() => setOpenApiModalOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-cp-border bg-cp-card px-3.5 py-2.5 text-xs font-semibold text-cp-text hover:bg-cp-elevated transition-colors"
-          >
-            <FileCode className="h-4 w-4 text-cp-text-secondary" />
-            <span>Import OpenAPI Spec</span>
-          </button>
           <button
             onClick={() => setCreateModalOpen(true)}
             className="inline-flex items-center gap-2 rounded-lg bg-cp-crimson px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-cp-red"
@@ -892,17 +602,18 @@ export default function ProjectsPage() {
                 <span className="flex h-5 w-5 items-center justify-center rounded-full bg-cp-crimson text-white text-[10px]">
                   3
                 </span>
-                Register Endpoints
+                Discover Endpoints Automatically
               </div>
               <p className="text-[11px] text-cp-text-secondary">
-                Automatic runtime discovery or pre-seed baseline via OpenAPI:
+                Run the application and generate requests to discover endpoints, latency, and health automatically through CrimsonPulse SDK telemetry.
               </p>
               <button
                 type="button"
-                onClick={() => setOpenApiModalOpen(true)}
+                onClick={() => navigate('/integrations')}
                 className="inline-flex items-center gap-1 text-[11px] text-cp-crimson hover:underline font-medium pt-1"
               >
-                <span>Upload OpenAPI 3.0 / 3.1 Spec</span>
+                <Radio className="h-3 w-3" />
+                <span>Open SDK Integrations</span>
                 <ArrowRight className="h-3 w-3" />
               </button>
             </div>
@@ -947,7 +658,7 @@ export default function ProjectsPage() {
           <p className="mt-1 text-xs text-cp-text-secondary max-w-sm mx-auto">
             {search || envFilter !== 'all'
               ? 'No projects matched your search criteria. Try adjusting your filters or clearing your query.'
-              : 'Get started by creating your first project or importing an OpenAPI specification.'}
+              : 'Get started by creating your first project and connecting the CrimsonPulse Python SDK.'}
           </p>
           <div className="mt-4 flex items-center justify-center gap-3">
             {(search || envFilter !== 'all') && (
@@ -1026,41 +737,55 @@ export default function ProjectsPage() {
                   </div>
                 </div>
 
-                <div className="mt-4 flex items-center justify-between border-t border-cp-border pt-3 text-xs">
-                  <div className="flex items-center gap-1 text-cp-text-secondary" title={`${project.endpointCount} registered endpoints`}>
-                    <Layers className="h-3.5 w-3.5" />
-                    <span className="font-mono text-cp-text">{project.endpointCount}</span>
-                    <span>endpoints</span>
+                <div className="mt-4 flex items-center justify-between border-t border-cp-border pt-3 text-xs gap-2">
+                  <div
+                    className="flex flex-col text-cp-text-secondary"
+                    title={`${project.endpointCount} all-time registered HTTP method + path combinations (including OPTIONS preflights)`}
+                  >
+                    <div className="flex items-center gap-1">
+                      <Layers className="h-3.5 w-3.5" />
+                      <span className="font-mono text-cp-text">{project.endpointCount}</span>
+                      <span>endpoints</span>
+                    </div>
+                    <span className="text-[10px] text-cp-text-secondary/70">all-time · method+path</span>
                   </div>
                   <div
                     className="flex flex-col text-right text-cp-text-secondary"
                     title={
                       project.preflightRequests
-                        ? `${project.totalRequests} total (${project.appRequests ?? project.totalRequests} app reqs, ${project.preflightRequests} OPTIONS preflights)`
-                        : `${project.totalRequests} total requests`
+                        ? `All-time application requests (excl. OPTIONS): ${project.appRequests ?? project.totalRequests} | OPTIONS preflight: ${project.preflightRequests} | Total events: ${project.totalRequests}`
+                        : `All-time application requests: ${project.appRequests ?? project.totalRequests}`
                     }
                   >
                     <div className="flex items-center gap-1 justify-end">
                       <BarChart3 className="h-3.5 w-3.5" />
-                      <span className="font-mono text-cp-text">{formatNumber(project.totalRequests)}</span>
-                      <span>reqs</span>
-                    </div>
-                    {project.preflightRequests !== undefined && project.preflightRequests > 0 && (
-                      <span className="text-[10px] text-cp-text-secondary/70">
-                        {formatNumber(project.appRequests ?? project.totalRequests)} app · {formatNumber(project.preflightRequests)} preflight
+                      <span className="font-mono text-cp-text">
+                        {formatNumber(project.appRequests ?? project.totalRequests)}
                       </span>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-1 text-cp-text-secondary" title={`Error Rate: ${formatPercentage(project.errorRate)}`}>
-                    <AlertTriangle className="h-3.5 w-3.5 text-cp-warning" />
-                    <span
-                      className={cn(
-                        'font-mono',
-                        project.errorRate > 0.05 ? 'text-cp-critical font-semibold' : 'text-cp-text'
-                      )}
-                    >
-                      {formatPercentage(project.errorRate)}
+                      <span>app reqs</span>
+                    </div>
+                    <span className="text-[10px] text-cp-text-secondary/70">
+                      {project.preflightRequests && project.preflightRequests > 0
+                        ? `all-time · +${formatNumber(project.preflightRequests)} OPTIONS`
+                        : 'all-time · excl. OPTIONS'}
                     </span>
+                  </div>
+                  <div
+                    className="flex flex-col items-end text-cp-text-secondary"
+                    title={`All-time Error Rate across ${formatNumber(project.totalRequests)} total events: ${formatPercentage(project.errorRate)}`}
+                  >
+                    <div className="flex items-center gap-1">
+                      <AlertTriangle className="h-3.5 w-3.5 text-cp-warning" />
+                      <span
+                        className={cn(
+                          'font-mono',
+                          project.errorRate > 0.05 ? 'text-cp-critical font-semibold' : 'text-cp-text'
+                        )}
+                      >
+                        {formatPercentage(project.errorRate)}
+                      </span>
+                    </div>
+                    <span className="text-[10px] text-cp-text-secondary/70">error rate</span>
                   </div>
                 </div>
               </motion.div>
@@ -1162,22 +887,13 @@ export default function ProjectsPage() {
         onClose={() => setDeleteTarget(null)}
         onConfirm={onDeleteProject}
         title="Delete Project"
-        message={`Are you sure you want to delete "${deleteTarget?.name}"? All associated telemetry and incidents will be permanently removed.`}
-      />
-
-      {/* In-page OpenAPI Spec Import Modal */}
-      <ImportOpenApiModal
-        open={openApiModalOpen}
-        onClose={() => setOpenApiModalOpen(false)}
-        projects={projects}
-        onSuccess={() => loadProjects()}
+        message={`Are you sure you want to permanently delete "${deleteTarget?.name}"? All project settings, API keys, discovered endpoints, telemetry events, anomalies, incidents, and AI investigator history will be permanently removed.`}
       />
 
       {/* SDK Snippet Modal */}
       <SdkSnippetModal
         open={sdkSnippetModalOpen}
         onClose={() => setSdkSnippetModalOpen(false)}
-        defaultApiKey={projects[0]?.apiKey}
       />
 
       {/* API Key Reveal Modal on Creation */}

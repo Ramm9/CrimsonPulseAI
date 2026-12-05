@@ -15,7 +15,6 @@ import AnomaliesPage from '@/pages/AnomaliesPage'
 import AnomalyDetailsPage from '@/pages/AnomalyDetailsPage'
 import IncidentsPage from '@/pages/IncidentsPage'
 import IncidentDetailsPage from '@/pages/IncidentDetailsPage'
-import ContractsPage from '@/pages/ContractsPage'
 import AIInvestigatorPage from '@/pages/AIInvestigatorPage'
 import IntegrationsPage from '@/pages/IntegrationsPage'
 import SettingsPage from '@/pages/SettingsPage'
@@ -98,11 +97,6 @@ export const router = createBrowserRouter([
       {
         path: '/incidents/:id',
         element: <IncidentDetailsPage />,
-      },
-      // Contract Validation
-      {
-        path: '/contracts',
-        element: <ContractsPage />,
       },
       // AI Investigator
       {

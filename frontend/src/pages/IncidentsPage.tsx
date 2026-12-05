@@ -162,7 +162,7 @@ export function IncidentsPage() {
           <button
             type="button"
             onClick={() => loadIncidents(true)}
-            className="underline font-semibold hover:text-white shrink-0"
+            className="underline font-semibold hover:opacity-80 shrink-0"
           >
             Retry
           </button>

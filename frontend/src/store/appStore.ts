@@ -4,7 +4,84 @@ import { generateId } from '@/utils/helpers'
 
 export type TimeRange = '1h' | '6h' | '24h' | '7d' | '30d'
 
+export type ThemeMode = 'dark' | 'light'
+
 export type ToastType = 'success' | 'error' | 'warning' | 'info'
+
+const VALID_TIME_RANGES: TimeRange[] = ['1h', '6h', '24h', '7d', '30d']
+const VALID_ENVS: EnvironmentType[] = ['development', 'staging', 'production']
+
+function readStoredProject(): { projectId: string | null; initialized: boolean } {
+  if (typeof localStorage === 'undefined') return { projectId: null, initialized: false }
+  try {
+    const val = localStorage.getItem('cp_selected_project')
+    if (val === null) return { projectId: null, initialized: false }
+    if (val === '__all__') return { projectId: null, initialized: true }
+    return { projectId: val || null, initialized: Boolean(val) }
+  } catch {
+    return { projectId: null, initialized: false }
+  }
+}
+
+function readStoredEnvironment(): EnvironmentType {
+  if (typeof localStorage === 'undefined') return 'production'
+  try {
+    const val = localStorage.getItem('cp_selected_environment') as EnvironmentType | null
+    return val && VALID_ENVS.includes(val) ? val : 'production'
+  } catch {
+    return 'production'
+  }
+}
+
+function readStoredTimeRange(): TimeRange {
+  if (typeof localStorage === 'undefined') return '24h'
+  try {
+    const val = localStorage.getItem('cp_time_range') as TimeRange | null
+    return val && VALID_TIME_RANGES.includes(val) ? val : '24h'
+  } catch {
+    return '24h'
+  }
+}
+
+function writeStorageSafe(key: string, value: string): void {
+  if (typeof localStorage === 'undefined') return
+  try {
+    localStorage.setItem(key, value)
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function getInitialTheme(): ThemeMode {
+  if (typeof localStorage === 'undefined') return 'dark'
+  try {
+    return localStorage.getItem('cp_theme') === 'light' ? 'light' : 'dark'
+  } catch {
+    return 'dark'
+  }
+}
+
+export function applyThemeToDocument(theme: ThemeMode, persist = true): void {
+  if (typeof document !== 'undefined') {
+    const root = document.documentElement
+    if (theme === 'light') {
+      root.classList.add('light')
+      root.setAttribute('data-theme', 'light')
+      root.style.colorScheme = 'light'
+    } else {
+      root.classList.remove('light')
+      root.setAttribute('data-theme', 'dark')
+      root.style.colorScheme = 'dark'
+    }
+  }
+  if (persist && typeof localStorage !== 'undefined') {
+    try {
+      localStorage.setItem('cp_theme', theme)
+    } catch {
+      // ignore storage failure
+    }
+  }
+}
 
 export interface Toast {
   id: string
@@ -29,6 +106,9 @@ interface AppState {
   setProjects: (projects: Project[]) => void
   currentProject: string | null
   setCurrentProject: (id: string | null) => void
+  selectProject: (id: string | null, env?: EnvironmentType) => void
+  projectScopeInitialized: boolean
+  setProjectScopeInitialized: (initialized: boolean) => void
 
   // Environment
   currentEnvironment: EnvironmentType
@@ -40,6 +120,7 @@ interface AppState {
 
   // Notifications
   notifications: Notification[]
+  setNotifications: (notifications: Notification[]) => void
   markNotificationRead: (id: string) => void
   markAllRead: () => void
 
@@ -55,7 +136,13 @@ interface AppState {
   // Search
   searchQuery: string
   setSearchQuery: (q: string) => void
+
+  // Theme
+  theme: ThemeMode
+  setTheme: (theme: ThemeMode) => void
 }
+
+const initialProjectState = readStoredProject()
 
 export const useAppStore = create<AppState>((set) => ({
   // Sidebar
@@ -71,55 +158,43 @@ export const useAppStore = create<AppState>((set) => ({
   // Projects
   projects: [],
   setProjects: (projects) => set({ projects }),
-  currentProject: null,
-  setCurrentProject: (id) => set({ currentProject: id }),
+  currentProject: initialProjectState.projectId,
+  setCurrentProject: (id) => {
+    writeStorageSafe('cp_selected_project', id ? id : '__all__')
+    set({ currentProject: id })
+  },
+  selectProject: (id, env) => {
+    writeStorageSafe('cp_selected_project', id ? id : '__all__')
+    set((state) => {
+      const nextEnv = env ?? state.currentEnvironment
+      writeStorageSafe('cp_selected_environment', nextEnv)
+      return {
+        currentProject: id,
+        currentEnvironment: nextEnv,
+        projectScopeInitialized: true,
+      }
+    })
+  },
+  projectScopeInitialized: initialProjectState.initialized,
+  setProjectScopeInitialized: (initialized) => set({ projectScopeInitialized: initialized }),
 
   // Environment
-  currentEnvironment: 'production',
-  setEnvironment: (env) => set({ currentEnvironment: env }),
+  currentEnvironment: readStoredEnvironment(),
+  setEnvironment: (env) => {
+    writeStorageSafe('cp_selected_environment', env)
+    set({ currentEnvironment: env })
+  },
 
   // Time range
-  timeRange: '24h',
-  setTimeRange: (range) => set({ timeRange: range }),
+  timeRange: readStoredTimeRange(),
+  setTimeRange: (range) => {
+    writeStorageSafe('cp_time_range', range)
+    set({ timeRange: range })
+  },
 
-  // Notifications
-  notifications: [
-    {
-      id: 'notif-1',
-      type: 'incident',
-      title: 'New Critical Incident',
-      message: 'POST /api/payments endpoint returning 500 errors at 12% rate',
-      read: false,
-      createdAt: new Date(Date.now() - 5 * 60_000).toISOString(),
-      link: '/incidents/inc-1',
-    },
-    {
-      id: 'notif-2',
-      type: 'anomaly',
-      title: 'Latency Anomaly Detected',
-      message: 'GET /api/users p95 latency spiked to 2.4s (baseline: 180ms)',
-      read: false,
-      createdAt: new Date(Date.now() - 22 * 60_000).toISOString(),
-      link: '/anomalies',
-    },
-    {
-      id: 'notif-3',
-      type: 'deployment',
-      title: 'Deployment Completed',
-      message: 'v2.14.0 deployed to production successfully',
-      read: true,
-      createdAt: new Date(Date.now() - 2 * 3600_000).toISOString(),
-    },
-    {
-      id: 'notif-4',
-      type: 'contract',
-      title: 'Contract Violation',
-      message: '3 new contract violations detected in Orders API spec',
-      read: false,
-      createdAt: new Date(Date.now() - 4 * 3600_000).toISOString(),
-      link: '/contracts',
-    },
-  ],
+  // Notifications — populated dynamically from active Neon incidents & anomalies
+  notifications: [],
+  setNotifications: (notifications) => set({ notifications }),
   markNotificationRead: (id) =>
     set((state) => ({
       notifications: state.notifications.map((n) =>
@@ -149,4 +224,11 @@ export const useAppStore = create<AppState>((set) => ({
   // Search
   searchQuery: '',
   setSearchQuery: (q) => set({ searchQuery: q }),
+
+  // Theme
+  theme: getInitialTheme(),
+  setTheme: (theme) => {
+    applyThemeToDocument(theme)
+    set({ theme })
+  },
 }))

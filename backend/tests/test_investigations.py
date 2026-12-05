@@ -109,9 +109,22 @@ class TestInvestigations:
         assert 'Orders Latency Spike' not in content_b
         assert 'Contract Mismatch - Products' in content_b
 
-    def test_send_message_and_toggle_checklist(self, api_client, investigation_setup):
+    def test_send_message_and_toggle_checklist(self, api_client, investigation_setup, monkeypatch):
         user, project, incident_a, incident_b = investigation_setup
         api_client.force_authenticate(user=user)
+        monkeypatch.setattr(
+            'apps.ai_assistant.rag.assistant.generate_grounded_content',
+            lambda system_instruction, user_prompt, **kwargs: {
+                'text': (
+                    '1. **Problem Summary**\n'
+                    'Verified telemetry shows latency/deployment context for the selected incident.\n'
+                    'No unconfigured release artifacts were fabricated.'
+                ),
+                'model': 'gemini-2.5-flash',
+                'usage': {'promptTokens': 110, 'candidatesTokens': 24, 'totalTokens': 134},
+                'response_id': 'mock_resp_inv_1',
+            },
+        )
 
         # Get investigation
         init_res = api_client.get(f'/api/v1/ai/investigations/{incident_a.id}/')

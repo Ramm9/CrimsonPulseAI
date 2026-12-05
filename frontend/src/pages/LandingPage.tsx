@@ -6,7 +6,6 @@ import {
   BrainCircuit,
   AlertTriangle,
   Sparkles,
-  FileCheck,
   Radio,
   ArrowRight,
   Terminal,
@@ -18,6 +17,7 @@ import {
   X,
 } from 'lucide-react'
 import { cn } from '@/utils/cn'
+import { ShapeGridBackdrop } from '@/components/shared/ShapeGridBackground'
 
 /* ------------------------------------------------------------------ */
 /* Animation helpers                                                   */
@@ -72,7 +72,6 @@ function Navbar() {
     { label: 'Features', href: '#features' },
     { label: 'How it Works', href: '#how-it-works' },
     { label: 'SDK', href: '#sdk' },
-    { label: 'Pricing', href: '#pricing' },
   ]
 
   return (
@@ -225,7 +224,7 @@ function DashboardPreview() {
                 y1={y}
                 x2="300"
                 y2={y}
-                stroke="#292C35"
+                stroke="rgb(var(--cp-border))"
                 strokeWidth="0.5"
               />
             ))}
@@ -316,16 +315,7 @@ function DashboardPreview() {
 
 function HeroSection() {
   return (
-    <section className="relative flex min-h-screen items-center overflow-hidden bg-cp-bg pt-20">
-      {/* Background pattern */}
-      <div
-        className="pointer-events-none absolute inset-0"
-        style={{
-          backgroundImage:
-            'radial-gradient(circle at 1px 1px, rgba(41,44,53,0.5) 1px, transparent 0)',
-          backgroundSize: '40px 40px',
-        }}
-      />
+    <section className="relative flex min-h-screen items-center overflow-hidden bg-transparent pt-20">
       {/* Crimson glow */}
       <div className="pointer-events-none absolute left-1/2 top-1/3 -translate-x-1/2 -translate-y-1/2 h-[600px] w-[600px] rounded-full bg-cp-crimson/5 blur-[120px]" />
 
@@ -432,12 +422,6 @@ const features = [
     description: 'AI-powered root cause analysis with evidence-based debugging.',
   },
   {
-    icon: FileCheck,
-    title: 'Contract Validation',
-    description:
-      'Detect breaking schema changes before they reach production.',
-  },
-  {
     icon: Radio,
     title: 'Real-time Traffic',
     description: 'Live request monitoring with instant visibility.',
@@ -446,7 +430,7 @@ const features = [
 
 function FeaturesSection() {
   return (
-    <section id="features" className="relative bg-cp-bg py-24">
+    <section id="features" className="relative bg-transparent py-24">
       <div className="mx-auto max-w-7xl px-6">
         <motion.div
           initial="hidden"
@@ -587,7 +571,7 @@ function HowItWorksSection() {
 
 function SDKSection() {
   return (
-    <section id="sdk" className="relative bg-cp-bg py-24">
+    <section id="sdk" className="relative bg-transparent py-24">
       <div className="mx-auto max-w-7xl px-6">
         <div className="flex flex-col items-center gap-12 lg:flex-row lg:gap-16">
           {/* Left – text */}
@@ -652,43 +636,43 @@ function SDKSection() {
                   </span>
                 </CodeLine>
                 <CodeLine>
-                  <span className="text-[#FF7B72]">import</span>
+                  <span className="cp-code-keyword">import</span>
                   <span className="text-cp-text-secondary">{' os'}</span>
                 </CodeLine>
                 <CodeLine>
-                  <span className="text-[#FF7B72]">CRIMSONPULSE</span>
+                  <span className="cp-code-keyword">CRIMSONPULSE</span>
                   <span className="text-cp-text-secondary">{' = {'}</span>
                 </CodeLine>
                 <CodeLine indent={1}>
-                  <span className="text-[#A5D6FF]">{'"ENABLED"'}</span>
+                  <span className="cp-code-string">{'"ENABLED"'}</span>
                   <span className="text-cp-text-secondary">: </span>
-                  <span className="text-[#79C0FF]">True</span>
+                  <span className="cp-code-bool">True</span>
                   <span className="text-cp-text-secondary">,</span>
                 </CodeLine>
                 <CodeLine indent={1}>
-                  <span className="text-[#A5D6FF]">{'"PROJECT_KEY"'}</span>
+                  <span className="cp-code-string">{'"PROJECT_KEY"'}</span>
                   <span className="text-cp-text-secondary">: </span>
                   <span className="text-cp-text">{'os.environ.get('}</span>
-                  <span className="text-[#A5D6FF]">{'"CRIMSONPULSE_PROJECT_KEY"'}</span>
+                  <span className="cp-code-string">{'"CRIMSONPULSE_PROJECT_KEY"'}</span>
                   <span className="text-cp-text-secondary">{', '}</span>
-                  <span className="text-[#A5D6FF]">{'"YOUR_PROJECT_KEY"'}</span>
+                  <span className="cp-code-string">{'"YOUR_PROJECT_KEY"'}</span>
                   <span className="text-cp-text">{')'}</span>
                   <span className="text-cp-text-secondary">,</span>
                 </CodeLine>
                 <CodeLine indent={1}>
-                  <span className="text-[#A5D6FF]">{'"ENVIRONMENT"'}</span>
+                  <span className="cp-code-string">{'"ENVIRONMENT"'}</span>
                   <span className="text-cp-text-secondary">: </span>
                   <span className="text-cp-text">{'os.environ.get('}</span>
-                  <span className="text-[#A5D6FF]">{'"CRIMSONPULSE_ENV"'}</span>
+                  <span className="cp-code-string">{'"CRIMSONPULSE_ENV"'}</span>
                   <span className="text-cp-text-secondary">{', '}</span>
-                  <span className="text-[#A5D6FF]">{'"production"'}</span>
+                  <span className="cp-code-string">{'"production"'}</span>
                   <span className="text-cp-text">{')'}</span>
                   <span className="text-cp-text-secondary">,</span>
                 </CodeLine>
                 <CodeLine indent={1}>
-                  <span className="text-[#A5D6FF]">{'"CAPTURE_HEADERS"'}</span>
+                  <span className="cp-code-string">{'"CAPTURE_HEADERS"'}</span>
                   <span className="text-cp-text-secondary">: </span>
-                  <span className="text-[#FF7B72]">False</span>
+                  <span className="cp-code-keyword">False</span>
                   <span className="text-cp-text-secondary">,  # Redacts auth tokens & cookies</span>
                 </CodeLine>
                 <CodeLine>
@@ -836,142 +820,11 @@ function AISection() {
 }
 
 /* ------------------------------------------------------------------ */
-/* Pricing placeholder (anchor target)                                 */
-/* ------------------------------------------------------------------ */
-
-function PricingSection() {
-  return (
-    <section id="pricing" className="relative bg-cp-bg py-24">
-      <div className="mx-auto max-w-7xl px-6">
-        <motion.div
-          initial="hidden"
-          whileInView="visible"
-          viewport={{ once: true, amount: 0.3 }}
-          variants={fadeUp}
-          className="text-center"
-        >
-          <h2 className="text-3xl font-bold text-cp-text sm:text-4xl">
-            Simple, Transparent Pricing
-          </h2>
-          <p className="mx-auto mt-4 max-w-xl text-cp-text-secondary">
-            Start for free. Scale as you grow.
-          </p>
-        </motion.div>
-
-        <motion.div
-          initial="hidden"
-          whileInView="visible"
-          viewport={{ once: true, amount: 0.15 }}
-          variants={stagger}
-          className="mt-16 grid gap-6 sm:grid-cols-3"
-        >
-          {[
-            {
-              plan: 'Free',
-              price: '$0',
-              period: 'forever',
-              features: [
-                '1 project',
-                '10K requests / mo',
-                '7 day retention',
-                'Community support',
-              ],
-              cta: 'Get Started',
-              highlight: false,
-            },
-            {
-              plan: 'Pro',
-              price: '$49',
-              period: '/ month',
-              features: [
-                'Unlimited projects',
-                '1M requests / mo',
-                '90 day retention',
-                'AI Investigation',
-                'Contract validation',
-                'Priority support',
-              ],
-              cta: 'Start Free Trial',
-              highlight: true,
-            },
-            {
-              plan: 'Enterprise',
-              price: 'Custom',
-              period: '',
-              features: [
-                'Unlimited everything',
-                'Custom retention',
-                'SSO & SAML',
-                'Dedicated support',
-                'Custom support agreements',
-                'On-prem option',
-              ],
-              cta: 'Contact Sales',
-              highlight: false,
-            },
-          ].map((p) => (
-            <motion.div
-              key={p.plan}
-              variants={fadeUp}
-              className={cn(
-                'rounded-xl border p-6 transition-all',
-                p.highlight
-                  ? 'border-cp-crimson/50 bg-cp-card/80 shadow-lg shadow-cp-crimson/10 scale-[1.02]'
-                  : 'border-cp-border bg-cp-card/40 hover:border-cp-border hover:bg-cp-card/60'
-              )}
-            >
-              {p.highlight && (
-                <span className="mb-3 inline-block rounded-full bg-cp-crimson/15 px-3 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-cp-crimson">
-                  Most Popular
-                </span>
-              )}
-              <h3 className="text-lg font-semibold text-cp-text">{p.plan}</h3>
-              <div className="mt-2 flex items-baseline gap-1">
-                <span className="text-3xl font-bold text-cp-text">
-                  {p.price}
-                </span>
-                {p.period && (
-                  <span className="text-sm text-cp-text-secondary">
-                    {p.period}
-                  </span>
-                )}
-              </div>
-              <ul className="mt-6 space-y-3">
-                {p.features.map((f) => (
-                  <li
-                    key={f}
-                    className="flex items-center gap-2 text-sm text-cp-text-secondary"
-                  >
-                    <div className="h-1 w-1 rounded-full bg-cp-crimson" />
-                    {f}
-                  </li>
-                ))}
-              </ul>
-              <Link
-                to="/register"
-                className={cn(
-                  'mt-8 block w-full rounded-lg py-2.5 text-center text-sm font-medium transition-all',
-                  p.highlight
-                    ? 'bg-cp-crimson text-white hover:bg-cp-red shadow-lg shadow-cp-crimson/25'
-                    : 'border border-cp-border bg-cp-elevated text-cp-text hover:border-cp-crimson/40'
-                )}
-              >
-                {p.cta}
-              </Link>
-            </motion.div>
-          ))}
-        </motion.div>
-      </div>
-    </section>
-  )
-}
-
-/* ------------------------------------------------------------------ */
 /* Footer                                                              */
 /* ------------------------------------------------------------------ */
 
 const footerLinks = {
-  Product: ['Features', 'Pricing', 'SDK', 'Changelog', 'Roadmap'],
+  Product: ['Features', 'SDK', 'Changelog', 'Roadmap'],
   Company: ['About', 'Blog', 'Careers', 'Press'],
   Resources: ['Documentation', 'API Reference', 'Community', 'Status'],
   Legal: ['Privacy', 'Terms', 'Security', 'GDPR'],
@@ -1024,15 +877,14 @@ function Footer() {
 
 export default function LandingPage() {
   return (
-    <div className="min-h-screen bg-cp-bg">
+    <ShapeGridBackdrop>
       <Navbar />
       <HeroSection />
       <FeaturesSection />
       <HowItWorksSection />
       <SDKSection />
       <AISection />
-      <PricingSection />
       <Footer />
-    </div>
+    </ShapeGridBackdrop>
   )
 }

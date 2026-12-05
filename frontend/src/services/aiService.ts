@@ -1,7 +1,19 @@
 import { apiClient, isDemoModeActive, simulateDelay } from '@/services/api'
 import { aiInvestigations } from '@/mock/data'
-import type { AIInvestigation, AIMessage } from '@/types'
+import type { AIInvestigation, AIMessage, DebugChecklistItem, RAGStatusSummary } from '@/types'
 import { generateId } from '@/utils/helpers'
+
+export class AIServiceError extends Error {
+  code?: string
+  status?: number
+
+  constructor(message: string, code?: string, status?: number) {
+    super(message)
+    this.name = 'AIServiceError'
+    this.code = code
+    this.status = status
+  }
+}
 
 /**
  * Get the AI investigation for a specific incident.
@@ -53,7 +65,10 @@ export async function sendMessage(
     }
   } catch (err: any) {
     if (!isDemoModeActive()) {
-      throw new Error(err.response?.data?.message || 'Failed to send message to AI Investigator.')
+      const msg = err.response?.data?.message || err.message || 'Failed to send message to AI Investigator.'
+      const code = err.response?.data?.code
+      const httpStatus = err.response?.status
+      throw new AIServiceError(msg, code, httpStatus)
     }
   }
 
@@ -90,38 +105,79 @@ export async function sendMessage(
     return aiMessage
   }
 
-  throw new Error('Failed to send message to AI Investigator.')
+  throw new AIServiceError('Failed to send message to AI Investigator.')
+}
+
+/**
+ * Fetch safe RAG indexing & Gemini integration status (never returns API keys).
+ */
+export async function getRagStatus(projectId?: string): Promise<RAGStatusSummary | null> {
+  try {
+    const params: Record<string, string> = {}
+    if (projectId && projectId !== 'all') params.projectId = projectId
+    const res = await apiClient.get<RAGStatusSummary>('/ai/rag/status/', { params })
+    if (res.data) {
+      return res.data
+    }
+  } catch {
+    // non-fatal diagnostics
+  }
+  return null
 }
 
 /**
  * Get suggested follow-up questions for an AI investigation.
  */
-export async function getSuggestedQuestions(): Promise<string[]> {
+export async function getSuggestedQuestions(params?: {
+  incidentId?: string
+  projectId?: string
+}): Promise<string[]> {
   try {
-    const res = await apiClient.get<string[]>('/ai/suggested-questions/')
+    const query: Record<string, string> = {}
+    if (params?.incidentId) query.incidentId = params.incidentId
+    if (params?.projectId && params.projectId !== 'all') query.projectId = params.projectId
+    const res = await apiClient.get<string[]>('/ai/suggested-questions/', { params: query })
     if (Array.isArray(res.data)) {
       return res.data
     }
   } catch {
-    // If endpoint doesn't exist, provide standard suggested questions
+    if (!isDemoModeActive()) {
+      return []
+    }
   }
 
-  return [
-    'What was the root cause of this incident?',
-    'Which deployment triggered this issue?',
-    'Are there any related anomalies across other endpoints?',
-    'What is the estimated blast radius?',
-    'Show me the connection pool metrics over time',
-    'Were there similar incidents in the past 90 days?',
-    'What remediation steps do you recommend?',
-    'Is this affecting any downstream services?',
-  ]
+  if (isDemoModeActive()) {
+    return [
+      'What was the root cause of this incident?',
+      'Which deployment triggered this issue?',
+      'Are there any related anomalies across other endpoints?',
+      'What is the estimated blast radius?',
+    ]
+  }
+
+  return []
+}
+
+/**
+ * Persist completion status for an investigation checklist item.
+ */
+export async function toggleChecklistItem(
+  itemId: string,
+  completed: boolean,
+): Promise<DebugChecklistItem> {
+  const res = await apiClient.patch<DebugChecklistItem>(`/ai/checklist/${itemId}/`, { completed })
+  if (res.data && res.data.id) {
+    return res.data
+  }
+  throw new Error('Failed to update checklist status.')
 }
 
 export const aiService = {
   getInvestigation,
   sendMessage,
   getSuggestedQuestions,
+  toggleChecklistItem,
+  getRagStatus,
 }
 
 export default aiService

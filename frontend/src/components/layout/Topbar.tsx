@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from 'react'
 import { useLocation, Link, useNavigate } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import { authService } from '@/services/authService'
+import { isDemoModeActive } from '@/services/api'
 import {
   Menu,
   Search,
@@ -22,6 +23,8 @@ import {
 import { cn } from '@/utils/cn'
 import { useAppStore } from '@/store/appStore'
 import { projectService } from '@/services/projectService'
+import { incidentService } from '@/services/incidentService'
+import { anomalyService } from '@/services/anomalyService'
 import { DateRangePicker } from '@/components/shared/DateRangePicker'
 import { formatRelativeTime } from '@/utils/helpers'
 import type { EnvironmentType, Notification } from '@/types'
@@ -36,7 +39,6 @@ const routeNames: Record<string, string> = {
   '/live-traffic': 'Live Traffic',
   '/anomalies': 'Anomalies',
   '/incidents': 'Incidents',
-  '/contracts': 'Contract Validation',
   '/investigator': 'AI Investigator',
   '/ai-investigator': 'AI Investigator',
   '/integrations': 'Integrations',
@@ -60,13 +62,17 @@ export function Topbar({ onMobileMenuOpen }: TopbarProps) {
   const currentEnvironment = useAppStore((s) => s.currentEnvironment)
   const setEnvironment = useAppStore((s) => s.setEnvironment)
   const notifications = useAppStore((s) => s.notifications)
+  const setNotifications = useAppStore((s) => s.setNotifications)
   const markNotificationRead = useAppStore((s) => s.markNotificationRead)
   const markAllRead = useAppStore((s) => s.markAllRead)
+  const timeRange = useAppStore((s) => s.timeRange)
 
   const currentProject = useAppStore((s) => s.currentProject)
-  const setCurrentProject = useAppStore((s) => s.setCurrentProject)
+  const selectProject = useAppStore((s) => s.selectProject)
   const projects = useAppStore((s) => s.projects)
   const setProjects = useAppStore((s) => s.setProjects)
+  const projectScopeInitialized = useAppStore((s) => s.projectScopeInitialized)
+  const setProjectScopeInitialized = useAppStore((s) => s.setProjectScopeInitialized)
   const backendConnected = useAppStore((s) => s.backendConnected)
 
   const [projectDropdownOpen, setProjectDropdownOpen] = useState(false)
@@ -104,21 +110,119 @@ export function Topbar({ onMobileMenuOpen }: TopbarProps) {
 
   const unreadCount = notifications.filter((n) => !n.read).length
 
-  // Load projects if not populated
+  // Bootstrap project list once on mount without snapping back when user selects "All Projects"
   useEffect(() => {
+    let active = true
     projectService.getProjects().then((data) => {
+      if (!active) return
       if (Array.isArray(data) && data.length > 0) {
         setProjects(data)
-        const initial = data.find((p) => p.id === currentProject || p.slug === currentProject) || data[0]
-        if (initial && !currentProject) {
-          setCurrentProject(initial.id)
-          if (initial.environment) {
-            setEnvironment(initial.environment as EnvironmentType)
-          }
+        const state = useAppStore.getState()
+        if (!state.projectScopeInitialized && !state.currentProject) {
+          const initial = data[0]
+          selectProject(
+            initial.id,
+            (initial.environment as EnvironmentType | undefined) || state.currentEnvironment,
+          )
+        } else {
+          setProjectScopeInitialized(true)
         }
+      } else {
+        setProjectScopeInitialized(true)
       }
-    }).catch(() => {})
-  }, [setProjects, currentProject, setCurrentProject, setEnvironment])
+    }).catch(() => {
+      if (active) setProjectScopeInitialized(true)
+    })
+    return () => {
+      active = false
+    }
+  }, [setProjects, selectProject, setProjectScopeInitialized])
+
+  // Sync real notifications from active workspace incidents & anomalies
+  useEffect(() => {
+    if (!projectScopeInitialized) return
+    let active = true
+
+    const readIds = new Set<string>()
+    try {
+      const saved = localStorage.getItem('cp_read_notifications')
+      if (saved) {
+        const parsed = JSON.parse(saved)
+        if (Array.isArray(parsed)) parsed.forEach((id) => readIds.add(String(id)))
+      }
+    } catch {
+      // ignore invalid cache
+    }
+
+    const scopeProject = currentProject || undefined
+    Promise.allSettled([
+      incidentService.getIncidents({
+        projectId: scopeProject,
+        environment: currentEnvironment,
+        timeRange,
+      }),
+      anomalyService.getAnomalies({
+        projectId: scopeProject,
+        environment: currentEnvironment,
+        timeRange,
+        status: 'active',
+      }),
+    ]).then(([incRes, anomRes]) => {
+      if (!active) return
+      const items: Notification[] = []
+
+      if (incRes.status === 'fulfilled' && Array.isArray(incRes.value)) {
+        incRes.value
+          .filter((inc) => inc.status !== 'resolved')
+          .slice(0, 5)
+          .forEach((inc) => {
+            const id = `inc_${inc.id}`
+            items.push({
+              id,
+              type: 'incident',
+              title: `${inc.severity.toUpperCase()} Incident: ${inc.title}`,
+              message: `${inc.method} ${inc.endpoint} (${inc.occurrenceCount} occurrences)`,
+              read: readIds.has(id),
+              createdAt: inc.lastOccurred || inc.firstDetected,
+              link: `/incidents/${inc.id}`,
+            })
+          })
+      }
+
+      if (anomRes.status === 'fulfilled' && Array.isArray(anomRes.value)) {
+        anomRes.value.slice(0, 5).forEach((anom) => {
+          const id = `anom_${anom.id}`
+          items.push({
+            id,
+            type: 'anomaly',
+            title: `Anomaly: ${anom.metric}`,
+            message: `${anom.method} ${anom.endpoint} (${anom.detectorSource})`,
+            read: readIds.has(id),
+            createdAt: anom.detectedAt,
+            link: `/anomalies/${anom.id}`,
+          })
+        })
+      }
+
+      items.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+      setNotifications(items.slice(0, 8))
+    })
+
+    return () => {
+      active = false
+    }
+  }, [projectScopeInitialized, currentProject, currentEnvironment, timeRange, setNotifications])
+
+  const persistReadIds = (ids: string[]) => {
+    try {
+      const existing = localStorage.getItem('cp_read_notifications')
+      const merged = new Set<string>(existing ? JSON.parse(existing) : [])
+      ids.forEach((id) => merged.add(id))
+      localStorage.setItem('cp_read_notifications', JSON.stringify(Array.from(merged).slice(-100)))
+    } catch {
+      // ignore storage errors
+    }
+  }
 
   // Close dropdowns on outside click
   useEffect(() => {
@@ -140,7 +244,7 @@ export function Topbar({ onMobileMenuOpen }: TopbarProps) {
   const activeProject = projects.find((p) => p.id === currentProject || p.slug === currentProject)
 
   return (
-    <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-cp-border bg-cp-bg/80 backdrop-blur-md px-4 lg:px-6">
+    <header className="shrink-0 sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-cp-border bg-cp-bg/85 backdrop-blur-md px-4 lg:px-6">
       {/* Mobile menu toggle */}
       <button
         onClick={onMobileMenuOpen}
@@ -162,27 +266,35 @@ export function Topbar({ onMobileMenuOpen }: TopbarProps) {
       <div className="group relative hidden lg:flex items-center">
         {backendConnected ? (
           <div className="flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-300">
-            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
-            <span className="font-mono text-[11px]">Live API Connected</span>
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+            <span className="font-mono text-[11px]">Backend Connected</span>
           </div>
         ) : (
           <Link
             to="/integrations"
             className="flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-xs font-medium text-amber-300 hover:border-amber-500/50 hover:bg-amber-500/15 transition-all"
           >
-            <span className="h-1.5 w-1.5 rounded-full bg-amber-400 animate-pulse" />
-            <span className="font-mono text-[11px]">Demo Mode — Backend Disconnected</span>
+            <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
+            <span className="font-mono text-[11px]">
+              {isDemoModeActive() ? 'Demo Mode — Backend Disconnected' : 'Backend Disconnected'}
+            </span>
             <Info className="h-3 w-3 text-amber-400/80" />
           </Link>
         )}
         <div className="pointer-events-none absolute left-1/2 top-full z-50 mt-2 -translate-x-1/2 whitespace-nowrap rounded-lg border border-cp-border bg-cp-elevated px-3 py-2 text-xs text-cp-text shadow-xl opacity-0 transition-opacity group-hover:opacity-100">
-          <p className="font-semibold text-amber-300">
-            {backendConnected ? 'Live PostgreSQL Telemetry Pipeline' : 'Demo Simulation Mode'}
+          <p className={cn('font-semibold', backendConnected ? 'text-emerald-300' : 'text-amber-300')}>
+            {backendConnected
+              ? 'Django API & Database Reachable'
+              : isDemoModeActive()
+                ? 'Demo Simulation Mode'
+                : 'Backend Server Unreachable'}
           </p>
           <p className="mt-0.5 text-[11px] text-cp-text-secondary">
             {backendConnected
-              ? 'Telemetry pipeline actively connected and streaming records from PostgreSQL backend.'
-              : 'Displays realistic mock telemetry until the Python SDK and backend server are connected.'}
+              ? 'API server is reachable. Live telemetry and SDK streaming status depend on recent project events.'
+              : isDemoModeActive()
+                ? 'Displays realistic mock telemetry until the Python SDK and backend server are connected.'
+                : 'Unable to reach CrimsonPulse Django API server. Telemetry freshness is unavailable.'}
           </p>
         </div>
       </div>
@@ -215,7 +327,7 @@ export function Topbar({ onMobileMenuOpen }: TopbarProps) {
               </div>
               <button
                 onClick={() => {
-                  setCurrentProject(null)
+                  selectProject(null)
                   setProjectDropdownOpen(false)
                 }}
                 className="flex w-full items-center justify-between px-3.5 py-2 text-sm text-cp-text-secondary transition-colors hover:bg-cp-elevated hover:text-cp-text"
@@ -227,10 +339,7 @@ export function Topbar({ onMobileMenuOpen }: TopbarProps) {
                 <button
                   key={proj.id}
                   onClick={() => {
-                    setCurrentProject(proj.id)
-                    if (proj.environment) {
-                      setEnvironment(proj.environment as EnvironmentType)
-                    }
+                    selectProject(proj.id, proj.environment as EnvironmentType | undefined)
                     setProjectDropdownOpen(false)
                   }}
                   className="flex w-full items-center justify-between px-3.5 py-2 text-sm text-cp-text-secondary transition-colors hover:bg-cp-elevated hover:text-cp-text"
@@ -336,7 +445,10 @@ export function Topbar({ onMobileMenuOpen }: TopbarProps) {
                 <h3 className="text-sm font-semibold text-cp-text">Notifications</h3>
                 {unreadCount > 0 && (
                   <button
-                    onClick={markAllRead}
+                    onClick={() => {
+                      persistReadIds(notifications.map((n) => n.id))
+                      markAllRead()
+                    }}
                     className="text-xs text-cp-crimson hover:underline"
                   >
                     Mark all read
@@ -346,15 +458,19 @@ export function Topbar({ onMobileMenuOpen }: TopbarProps) {
               <div className="max-h-80 overflow-y-auto">
                 {notifications.length === 0 ? (
                   <div className="px-4 py-8 text-center text-sm text-cp-text-secondary">
-                    No notifications
+                    No active alerts for this scope
                   </div>
                 ) : (
                   notifications.map((notif: Notification) => (
                     <button
                       key={notif.id}
                       onClick={() => {
+                        persistReadIds([notif.id])
                         markNotificationRead(notif.id)
                         setNotifDropdownOpen(false)
+                        if (notif.link) {
+                          navigate(notif.link)
+                        }
                       }}
                       className={cn(
                         'flex w-full gap-3 px-4 py-3 text-left transition-colors hover:bg-cp-elevated',

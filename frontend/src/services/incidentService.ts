@@ -12,6 +12,8 @@ export interface IncidentFilters {
   environment?: string
   timeRange?: string
   search?: string
+  signal?: AbortSignal
+  throwOnError?: boolean
 }
 
 export interface IncidentListResponse {
@@ -107,11 +109,15 @@ export async function getIncidents(filters?: IncidentFilters): Promise<Incident[
   try {
     const res = await apiClient.get<Incident[]>('/incidents/', {
       params: buildQueryParams(filters, false),
+      signal: filters?.signal,
     })
     if (Array.isArray(res.data)) {
       return res.data
     }
-  } catch {
+  } catch (err) {
+    if (filters?.throwOnError && !isDemoModeActive()) {
+      throw err
+    }
     if (!isDemoModeActive()) {
       return []
     }

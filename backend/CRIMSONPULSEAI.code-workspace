@@ -5,7 +5,24 @@
 		},
 		{
 			"path": "../../HomeSyncAI"
+		},
+		{
+			"path": "../../StartupIQ"
+		},
+		{
+			"path": "../../AIproject/AI_business_Intelligent"
+		},
+		{
+			"path": "../../djangoBackend"
+		},
+		{
+			"path": "../../DJANGOPROJECT"
+		},
+		{
+			"path": "../../basicProject"
 		}
 	],
-	"settings": {}
+	"settings": {
+		"liveServer.settings.multiRootWorkspaceName": "HomeSyncAI"
+	}
 }

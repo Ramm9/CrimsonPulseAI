@@ -4,7 +4,10 @@ from rest_framework.response import Response
 from django.db.models import Q
 from drf_spectacular.utils import extend_schema
 from apps.incidents.models import Incident
+from apps.projects.models import Project
 from apps.ai_assistant.models import Investigation, DebugChecklistItem
+from apps.ai_assistant.rag.gemini_client import GeminiError
+from apps.ai_assistant.rag.ingestion import get_rag_status_summary
 from apps.ai_assistant.serializers import (
     AIInvestigationSerializer,
     AIMessageSerializer,
@@ -43,7 +46,7 @@ class InvestigationDetailView(APIView):
         return Response(serializer.data, status=status.HTTP_200_OK)
 
 class InvestigationMessageView(APIView):
-    """Send an inquiry to the investigation assistant and receive contextual telemetry-backed response."""
+    """Send an inquiry to the RAG-powered investigation assistant grounded in telemetry, code, and docs."""
     permission_classes = [permissions.IsAuthenticated]
 
     @extend_schema(request=SendAIMessageSerializer, responses={201: AIMessageSerializer})
@@ -51,7 +54,7 @@ class InvestigationMessageView(APIView):
         investigation = Investigation.objects.filter(
             id=investigation_id,
             incident__project__organization__memberships__user=request.user,
-        ).first()
+        ).select_related('incident', 'incident__project', 'incident__endpoint').first()
 
         if not investigation:
             raise NotFoundError(f'Investigation "{investigation_id}" not found.')
@@ -59,8 +62,39 @@ class InvestigationMessageView(APIView):
         serializer = SendAIMessageSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
-        ai_response = send_investigation_message(investigation, serializer.validated_data['message'])
+        try:
+            ai_response = send_investigation_message(
+                investigation,
+                serializer.validated_data['message'],
+                user=request.user,
+            )
+        except GeminiError as exc:
+            payload = {
+                'error': True,
+                'status_code': exc.http_status,
+                'code': exc.code,
+                'message': exc.message,
+            }
+            if exc.details:
+                payload['detail'] = exc.details
+            return Response(payload, status=exc.http_status)
         return Response(AIMessageSerializer(ai_response).data, status=status.HTTP_201_CREATED)
+
+
+class RAGStatusView(APIView):
+    """Returns safe RAG indexing and Gemini integration configuration status (never exposes secrets)."""
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        project_id = request.query_params.get('projectId') or request.query_params.get('project_id')
+        project = None
+        if project_id and project_id != 'all':
+            project = Project.objects.filter(
+                organization__memberships__user=request.user,
+            ).filter(Q(id=project_id) | Q(slug=project_id)).first()
+            if not project:
+                raise NotFoundError(f'Project "{project_id}" not found.')
+        return Response(get_rag_status_summary(project=project), status=status.HTTP_200_OK)
 
 class ChecklistToggleView(APIView):
     """Toggle completion status of a debug checklist step."""
@@ -85,18 +119,26 @@ class ChecklistToggleView(APIView):
         return Response(DebugChecklistItemSerializer(item).data, status=status.HTTP_200_OK)
 
 class SuggestedQuestionsView(APIView):
-    """Returns curated follow-up investigation questions."""
+    """Returns curated follow-up investigation questions grounded in real incident state."""
     permission_classes = [permissions.IsAuthenticated]
 
     def get(self, request):
-        return Response([
-            'What was the root cause of this incident?',
-            'Which deployment triggered this issue?',
-            'Are there any related anomalies across other endpoints?',
-            'What is the estimated blast radius?',
-            'Show me the connection pool metrics over time',
-            'Were there similar incidents in the past 90 days?',
-            'What remediation steps do you recommend?',
-            'Is this affecting any downstream services?',
-        ], status=status.HTTP_200_OK)
+        from apps.ai_assistant.services import build_suggested_questions_for_incident
+
+        incident_id = request.query_params.get('incidentId') or request.query_params.get('incident_id')
+        incident = None
+        if incident_id:
+            incident = Incident.objects.filter(
+                project__organization__memberships__user=request.user,
+            ).filter(
+                Q(id=incident_id) | Q(id=incident_id.replace('-', '_')) | Q(id=incident_id.replace('_', '-'))
+            ).first()
+        else:
+            project_id = request.query_params.get('projectId') or request.query_params.get('project_id')
+            qs = Incident.objects.filter(project__organization__memberships__user=request.user)
+            if project_id and project_id != 'all':
+                qs = qs.filter(Q(project__id=project_id) | Q(project__slug=project_id))
+            incident = qs.order_by('-last_occurred').first()
+
+        return Response(build_suggested_questions_for_incident(incident), status=status.HTTP_200_OK)
 

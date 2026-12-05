@@ -418,10 +418,10 @@ export function IncidentDetailsPage() {
                         <stop offset="95%" stopColor="#E63946" stopOpacity={0} />
                       </linearGradient>
                     </defs>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#292C35" vertical={false} />
-                    <XAxis dataKey="time" stroke="#969AA5" fontSize={11} tickLine={false} />
-                    <YAxis stroke="#969AA5" fontSize={11} tickLine={false} unit="ms" />
-                    <Tooltip contentStyle={{ backgroundColor: '#1D2028', borderColor: '#292C35' }} />
+                    <CartesianGrid strokeDasharray="3 3" stroke="rgb(var(--cp-border))" vertical={false} />
+                    <XAxis dataKey="time" stroke="rgb(var(--cp-text-secondary))" fontSize={11} tickLine={false} />
+                    <YAxis stroke="rgb(var(--cp-text-secondary))" fontSize={11} tickLine={false} unit="ms" />
+                    <Tooltip contentStyle={{ backgroundColor: 'rgb(var(--cp-elevated))', borderColor: 'rgb(var(--cp-border))', color: 'rgb(var(--cp-text))' }} />
                     {latencyAnomaly && (
                       <ReferenceLine
                         y={latencyAnomaly.baselineValue}

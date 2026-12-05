@@ -14,6 +14,8 @@ export interface AnomalyFilters {
   search?: string
   page?: number
   pageSize?: number
+  signal?: AbortSignal
+  throwOnError?: boolean
 }
 
 export interface PaginatedAnomaliesResponse {
@@ -87,14 +89,20 @@ export async function getAnomalies(filters?: AnomalyFilters): Promise<Anomaly[]>
     if (filters?.endpointId && filters.endpointId !== 'all') params.endpointId = filters.endpointId
     if (filters?.search && filters.search.trim()) params.search = filters.search.trim()
 
-    const res = await apiClient.get<Anomaly[] | PaginatedAnomaliesResponse>('/anomalies/', { params })
+    const res = await apiClient.get<Anomaly[] | PaginatedAnomaliesResponse>('/anomalies/', {
+      params,
+      signal: filters?.signal,
+    })
     if (Array.isArray(res.data)) {
       return res.data
     }
     if (res.data && Array.isArray((res.data as PaginatedAnomaliesResponse).results)) {
       return (res.data as PaginatedAnomaliesResponse).results
     }
-  } catch {
+  } catch (err) {
+    if (filters?.throwOnError && !isDemoModeActive()) {
+      throw err
+    }
     if (!isDemoModeActive()) {
       return []
     }

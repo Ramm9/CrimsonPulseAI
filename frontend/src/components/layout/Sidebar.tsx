@@ -6,7 +6,6 @@ import {
   Radio,
   BrainCircuit,
   AlertTriangle,
-  FileCheck,
   Sparkles,
   Plug,
   Settings,
@@ -30,7 +29,6 @@ const navItems: NavItem[] = [
   { path: '/traffic', label: 'Live Traffic', icon: Radio },
   { path: '/anomalies', label: 'Anomalies', icon: BrainCircuit },
   { path: '/incidents', label: 'Incidents', icon: AlertTriangle },
-  { path: '/contracts', label: 'Contract Validation', icon: FileCheck },
   { path: '/investigator', label: 'AI Investigator', icon: Sparkles },
   { path: '/integrations', label: 'Integrations', icon: Plug },
   { path: '/settings', label: 'Settings', icon: Settings },
@@ -55,7 +53,7 @@ export function Sidebar() {
   return (
     <aside
       className={cn(
-        'hidden lg:flex flex-col border-r border-cp-border bg-cp-sidebar transition-all duration-300 ease-in-out h-screen sticky top-0',
+        'hidden lg:flex h-full shrink-0 flex-col overflow-hidden border-r border-cp-border bg-cp-sidebar transition-all duration-300 ease-in-out',
         collapsed ? 'w-[68px]' : 'w-60'
       )}
     >

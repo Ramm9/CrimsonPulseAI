@@ -15,7 +15,7 @@ export function AppLayout() {
   }
 
   return (
-    <div className="flex h-screen bg-cp-bg text-cp-text">
+    <div className="flex h-screen bg-cp-bg text-cp-text cp-shell-root overflow-hidden">
       {/* Desktop Sidebar */}
       <Sidebar />
 
@@ -23,10 +23,13 @@ export function AppLayout() {
       <MobileNavigation open={mobileNavOpen} onClose={() => setMobileNavOpen(false)} />
 
       {/* Main Content */}
-      <div className="flex flex-1 flex-col min-w-0 overflow-hidden">
+      <div className="flex flex-1 flex-col min-w-0 min-h-0 h-full overflow-hidden">
         <Topbar onMobileMenuOpen={() => setMobileNavOpen(true)} />
 
-        <main className="flex-1 min-w-0 overflow-y-auto">
+        <main
+          data-scroll-container="main"
+          className="flex-1 min-h-0 min-w-0 overflow-y-auto cp-main-scroll"
+        >
           <Outlet />
         </main>
       </div>

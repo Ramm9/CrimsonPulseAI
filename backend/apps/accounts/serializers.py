@@ -14,6 +14,21 @@ class UserSerializer(serializers.ModelSerializer):
         fields = ['id', 'name', 'email', 'avatar', 'role', 'createdAt']
         read_only_fields = ['id', 'role', 'createdAt']
 
+    def validate_name(self, value: str) -> str:
+        trimmed = value.strip()
+        if len(trimmed) < 2:
+            raise serializers.ValidationError('Name must be at least 2 characters long.')
+        return trimmed
+
+    def validate_email(self, value: str) -> str:
+        normalized = value.strip().lower()
+        qs = User.objects.filter(email=normalized)
+        if self.instance is not None:
+            qs = qs.exclude(pk=self.instance.pk)
+        if qs.exists():
+            raise serializers.ValidationError('A user with this email address already exists.')
+        return normalized
+
 class RegisterSerializer(serializers.Serializer):
     name = serializers.CharField(max_length=255, required=True)
     email = serializers.EmailField(required=True)

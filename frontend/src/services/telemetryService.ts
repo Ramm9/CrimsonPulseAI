@@ -3,6 +3,27 @@ import { telemetryEvents, trafficMetrics } from '@/mock/data'
 import type { TelemetryEvent, MetricWindow } from '@/types'
 import { generateId } from '@/utils/helpers'
 
+export interface SignalAssessment {
+  status: 'no_telemetry' | 'anomaly' | 'insufficient_data' | 'critical' | 'warning' | 'nominal'
+  badge: string
+  headline: string
+  explanation: string
+  thresholdContext?: string
+  carriedOverAnomalies: number
+  openIncidents: number
+  detectorSummary?: string
+}
+
+export interface DashboardSDKStatus {
+  status: 'connected' | 'inactive' | 'disconnected' | 'demo'
+  connected: boolean
+  stale: boolean
+  receiving?: boolean
+  lastSeen: string | null
+  ageSeconds: number | null
+  message: string
+}
+
 export interface DashboardSummary {
   totalRequests: number
   appRequests?: number
@@ -20,9 +41,17 @@ export interface DashboardSummary {
   errorRateChange?: number
   p95Change?: number
   lastEventTimestamp?: string | null
+  serverTime?: string
+  sdkStatus?: DashboardSDKStatus
+  signalAssessment?: SignalAssessment
   timeRange?: string
   environment?: string
   policy?: string
+}
+
+export interface RequestOptions {
+  signal?: AbortSignal
+  throwOnError?: boolean
 }
 
 export interface LiveTrafficSDKStatus {
@@ -59,12 +88,14 @@ export interface LiveTrafficFilters {
   limit?: number
   projectId?: string
   environment?: string
+  endpointId?: string
   timeRange?: string
   method?: string
   status?: string
   search?: string
   since?: string
   sinceCreated?: string
+  signal?: AbortSignal
 }
 
 /**
@@ -74,17 +105,24 @@ export async function getDashboardSummary(
   projectId?: string,
   environment?: string,
   timeRange: string = '24h',
+  options?: RequestOptions,
 ): Promise<DashboardSummary> {
   try {
     const params: Record<string, string> = { timeRange }
     if (projectId) params.projectId = projectId
     if (environment && environment !== 'all') params.environment = environment
 
-    const res = await apiClient.get<DashboardSummary>('/metrics/dashboard/', { params })
+    const res = await apiClient.get<DashboardSummary>('/metrics/dashboard/', {
+      params,
+      signal: options?.signal,
+    })
     if (res.data && typeof res.data.totalRequests === 'number') {
       return res.data
     }
-  } catch {
+  } catch (err) {
+    if (options?.throwOnError && !isDemoModeActive()) {
+      throw err
+    }
     if (!isDemoModeActive()) {
       return {
         totalRequests: 0,
@@ -138,17 +176,24 @@ export async function getTrafficMetrics(
   timeRange: string = '24h',
   projectId?: string,
   environment?: string,
+  options?: RequestOptions,
 ): Promise<MetricWindow[]> {
   try {
     const params: Record<string, string> = { timeRange }
     if (projectId) params.projectId = projectId
     if (environment && environment !== 'all') params.environment = environment
 
-    const res = await apiClient.get<MetricWindow[]>('/metrics/traffic/', { params })
+    const res = await apiClient.get<MetricWindow[]>('/metrics/traffic/', {
+      params,
+      signal: options?.signal,
+    })
     if (Array.isArray(res.data)) {
       return res.data
     }
-  } catch {
+  } catch (err) {
+    if (options?.throwOnError && !isDemoModeActive()) {
+      throw err
+    }
     if (!isDemoModeActive()) {
       return []
     }
@@ -235,7 +280,12 @@ export async function getLiveTrafficStream(
     }
     if (filters.search) {
       const q = filters.search.toLowerCase()
-      feed = feed.filter((e) => e.endpoint.toLowerCase().includes(q))
+      feed = feed.filter(
+        (e) =>
+          e.endpoint.toLowerCase().includes(q) ||
+          (e.rawPath?.toLowerCase().includes(q) ?? false) ||
+          (e.error?.toLowerCase().includes(q) ?? false),
+      )
     }
 
     const appEvents = feed.filter((e) => e.method !== 'OPTIONS')
@@ -280,6 +330,7 @@ export async function getLiveTrafficStream(
   }
   if (filters.projectId && filters.projectId !== 'all') params.projectId = filters.projectId
   if (filters.environment && filters.environment !== 'all') params.environment = filters.environment
+  if (filters.endpointId && filters.endpointId !== 'all') params.endpointId = filters.endpointId
   if (filters.timeRange) params.timeRange = filters.timeRange
   if (filters.method && filters.method !== 'all') params.method = filters.method
   if (filters.status && filters.status !== 'all') params.status = filters.status
@@ -287,7 +338,10 @@ export async function getLiveTrafficStream(
   if (filters.since) params.since = filters.since
   if (filters.sinceCreated) params.sinceCreated = filters.sinceCreated
 
-  const res = await apiClient.get<LiveTrafficStreamResponse>('/traffic/', { params })
+  const res = await apiClient.get<LiveTrafficStreamResponse>('/traffic/', {
+    params,
+    signal: filters.signal,
+  })
   if (res.data && Array.isArray(res.data.events) && res.data.meta) {
     return res.data
   }

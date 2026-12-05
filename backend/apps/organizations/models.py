@@ -27,6 +27,7 @@ class Organization(models.Model):
     slug = models.SlugField(max_length=255, unique=True, db_index=True)
     plan = models.CharField(max_length=32, choices=PLAN_CHOICES, default='pro')
     retention_days = models.PositiveIntegerField(default=30)
+    preferences = models.JSONField(default=dict, blank=True)
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,

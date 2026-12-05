@@ -134,26 +134,27 @@ class ProjectAPIKeyListCreateView(ProjectBaseView):
     def get(self, request, project_id: str | None = None):
         if project_id:
             project = self.get_project_for_user(request.user, project_id)
-            keys = project.api_keys.all()
+            keys = project.api_keys.select_related('project').all()
         else:
             org = self.get_organization(request.user)
-            keys = ProjectAPIKey.objects.filter(project__organization=org)
+            keys = ProjectAPIKey.objects.filter(project__organization=org).select_related('project')
 
         serializer = ProjectAPIKeySerializer(keys, many=True)
         return Response(serializer.data, status=status.HTTP_200_OK)
 
     @extend_schema(request=GenerateKeySerializer, responses={201: ProjectAPIKeySerializer})
     def post(self, request, project_id: str | None = None):
-        if project_id:
-            project = self.get_project_for_user(request.user, project_id)
+        serializer = GenerateKeySerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        target_project_id = project_id or serializer.validated_data.get('projectId') or request.data.get('project_id')
+        if target_project_id:
+            project = self.get_project_for_user(request.user, target_project_id)
         else:
             org = self.get_organization(request.user)
             project = org.projects.first()
             if not project:
                 raise NotFoundError('No project found to associate with this API key. Create a project first.')
-
-        serializer = GenerateKeySerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
 
         key_obj, full_key = generate_project_key(project, serializer.validated_data['name'])
         data = ProjectAPIKeySerializer(key_obj).data

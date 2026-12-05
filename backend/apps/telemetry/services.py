@@ -8,6 +8,7 @@ from django.utils.dateparse import parse_datetime
 from django.db import transaction
 from apps.projects.models import Project
 from apps.endpoints.models import Endpoint
+from apps.endpoints.services import classify_endpoint_health
 from apps.telemetry.models import TelemetryEvent
 from apps.telemetry.sanitizer import (
     sanitize_headers,
@@ -218,29 +219,13 @@ def process_telemetry_batch(project: Project, raw_events: list[dict], default_sd
             total_err = endpoint_obj.status_4xx + endpoint_obj.status_5xx
             endpoint_obj.error_rate = round((total_err / count) * 100, 2)
 
-            # Transparent, explainable sample-aware health classification:
-            # 1. Low-sample endpoints (< 5 requests) are classified as 'unknown' (Insufficient Data)
-            #    to prevent ungrounded 'healthy' assumptions, unless repeated server crashes occur.
-            # 2. Server (5xx) vs client (4xx) errors are separated into transparent, unweighted metrics.
-            if count < 5:
-                if endpoint_obj.status_5xx >= 2:
-                    endpoint_obj.health = 'critical'
-                else:
-                    endpoint_obj.health = 'unknown'
-            else:
-                # Sustained traffic (>= 5 requests)
-                if endpoint_obj.status_5xx >= 3 or (count > 0 and (endpoint_obj.status_5xx / count) >= 0.05):
-                    endpoint_obj.health = 'critical'
-                elif endpoint_obj.avg_latency > 2000:
-                    endpoint_obj.health = 'critical'
-                elif endpoint_obj.status_5xx > 0:
-                    endpoint_obj.health = 'degraded'
-                elif count > 0 and (endpoint_obj.status_4xx / count) >= 0.20:
-                    endpoint_obj.health = 'degraded'
-                elif endpoint_obj.avg_latency > 600:
-                    endpoint_obj.health = 'degraded'
-                else:
-                    endpoint_obj.health = 'healthy'
+            # Transparent, explainable sample-aware health classification
+            endpoint_obj.health, _ = classify_endpoint_health(
+                count,
+                endpoint_obj.status_4xx,
+                endpoint_obj.status_5xx,
+                endpoint_obj.avg_latency,
+            )
 
             if not endpoint_obj.last_activity or event_timestamp > endpoint_obj.last_activity:
                 endpoint_obj.last_activity = event_timestamp
@@ -302,6 +287,7 @@ def process_telemetry_batch(project: Project, raw_events: list[dict], default_sd
                     ep.p95_latency = round(float(np.percentile(durations, 95)), 2)
                     ep.p99_latency = round(float(np.percentile(durations, 99)), 2)
                     ep.error_rate = round(((s4xx + s5xx) / cnt) * 100.0, 2)
+                    ep.health, _ = classify_endpoint_health(cnt, s4xx, s5xx, ep.avg_latency)
             ep.save()
 
     # 4. Post-batch anomaly evaluation on modified application endpoints (skip OPTIONS preflights)

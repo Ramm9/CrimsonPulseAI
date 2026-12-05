@@ -1,4 +1,5 @@
 from rest_framework import status, permissions
+from rest_framework.authentication import BaseAuthentication
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework_simplejwt.tokens import RefreshToken
@@ -13,8 +14,23 @@ from apps.accounts.serializers import (
 )
 from apps.accounts.services import register_user
 
+
+class PublicBearerAuthentication(BaseAuthentication):
+    """
+    Ignores incoming Authorization headers on public endpoints while retaining
+    a Bearer challenge header so invalid-credential errors return HTTP 401.
+    """
+
+    def authenticate(self, request):
+        return None
+
+    def authenticate_header(self, request):
+        return 'Bearer realm="api"'
+
+
 class RegisterView(APIView):
     """Register a new user and create their default organization."""
+    authentication_classes = [PublicBearerAuthentication]
     permission_classes = [permissions.AllowAny]
 
     @extend_schema(
@@ -56,6 +72,7 @@ class RegisterView(APIView):
 
 class LoginView(APIView):
     """Authenticate with email and password, returning JWT tokens and user profile."""
+    authentication_classes = [PublicBearerAuthentication]
     permission_classes = [permissions.AllowAny]
 
     @extend_schema(

@@ -2,10 +2,75 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  color-scheme: dark;
+  --cp-bg: 9 10 13;
+  --cp-sidebar: 16 17 21;
+  --cp-secondary: 19 21 27;
+  --cp-card: 23 25 31;
+  --cp-elevated: 29 32 40;
+  --cp-border: 41 44 53;
+  --cp-crimson: 230 57 70;
+  --cp-red: 255 70 85;
+  --cp-deep-crimson: 148 27 42;
+  --cp-text: 245 243 240;
+  --cp-text-secondary: 150 154 165;
+  --cp-healthy: 72 199 142;
+  --cp-warning: 240 164 75;
+  --cp-critical: 240 68 82;
+}
+
+html.light,
+:root[data-theme='light'] {
+  color-scheme: light;
+  --cp-bg: 255 255 255;
+  --cp-sidebar: 255 255 255;
+  --cp-secondary: 249 250 251;
+  --cp-card: 255 255 255;
+  --cp-elevated: 243 244 246;
+  --cp-border: 229 231 235;
+  --cp-crimson: 220 38 56;
+  --cp-red: 185 28 44;
+  --cp-deep-crimson: 136 19 55;
+  --cp-text: 17 24 39;
+  --cp-text-secondary: 75 85 99;
+  --cp-healthy: 5 150 105;
+  --cp-warning: 217 119 6;
+  --cp-critical: 220 38 38;
+}
+
 @layer base {
+  html,
+  body {
+    background-color: rgb(var(--cp-bg));
+    color: rgb(var(--cp-text));
+    overscroll-behavior-x: none;
+  }
+
+  .cp-shell-root {
+    height: 100vh;
+    height: 100dvh;
+    width: 100%;
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+
+  .cp-main-scroll {
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  html.light select option {
+    background-color: #ffffff;
+    color: #111827;
+  }
+
   * {
     scrollbar-width: thin;
-    scrollbar-color: #292C35 transparent;
+    scrollbar-color: rgb(var(--cp-border)) transparent;
   }
 
   *::-webkit-scrollbar {
@@ -18,24 +83,24 @@
   }
 
   *::-webkit-scrollbar-thumb {
-    background-color: #292C35;
+    background-color: rgb(var(--cp-border));
     border-radius: 3px;
   }
 
   *::-webkit-scrollbar-thumb:hover {
-    background-color: #3a3e4a;
+    background-color: rgb(var(--cp-text-secondary));
   }
 
   ::selection {
-    background-color: rgba(230, 57, 70, 0.3);
-    color: #F5F3F0;
+    background-color: rgba(230, 57, 70, 0.25);
+    color: rgb(var(--cp-text));
   }
 
   input:-webkit-autofill,
   input:-webkit-autofill:hover,
   input:-webkit-autofill:focus {
-    -webkit-text-fill-color: #F5F3F0;
-    -webkit-box-shadow: 0 0 0px 1000px #17191F inset;
+    -webkit-text-fill-color: rgb(var(--cp-text));
+    -webkit-box-shadow: 0 0 0px 1000px rgb(var(--cp-card)) inset;
     transition: background-color 5000s ease-in-out 0s;
   }
 }
@@ -111,18 +176,362 @@
 }
 
 .recharts-default-tooltip {
-  background-color: #1D2028 !important;
-  border: 1px solid #292C35 !important;
+  background-color: rgb(var(--cp-elevated)) !important;
+  border: 1px solid rgb(var(--cp-border)) !important;
   border-radius: 8px !important;
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3) !important;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.16) !important;
 }
 
 .recharts-tooltip-label {
-  color: #F5F3F0 !important;
+  color: rgb(var(--cp-text)) !important;
   font-weight: 500 !important;
 }
 
 .recharts-tooltip-item {
-  color: #969AA5 !important;
+  color: rgb(var(--cp-text-secondary)) !important;
+}
+
+/* Code syntax tokens adapted for Dark and Light themes */
+.cp-code-keyword {
+  color: #FF7B72;
+}
+
+.cp-code-string {
+  color: #A5D6FF;
+}
+
+.cp-code-bool {
+  color: #79C0FF;
+}
+
+html.light .cp-code-keyword {
+  color: #cf222e;
+}
+
+html.light .cp-code-string {
+  color: #0a3069;
+}
+
+html.light .cp-code-bool {
+  color: #0550ae;
+}
+
+/* White Light Theme readability and shadow refinements */
+html.light .recharts-default-tooltip {
+  background-color: rgb(var(--cp-card)) !important;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08) !important;
+}
+
+html.light .recharts-cartesian-grid line {
+  stroke: rgb(var(--cp-border)) !important;
+}
+
+html.light .recharts-cartesian-axis-line,
+html.light .recharts-cartesian-axis-tick-line {
+  stroke: rgb(var(--cp-border)) !important;
+}
+
+html.light .recharts-cartesian-axis-tick-value {
+  fill: rgb(var(--cp-text-secondary)) !important;
+}
+
+html.light .bg-black\/60 {
+  background-color: rgba(15, 23, 42, 0.28) !important;
+}
+
+html.light .bg-black\/50 {
+  background-color: rgba(15, 23, 42, 0.22) !important;
+}
+
+html.light .shadow-black\/20,
+html.light .shadow-black\/30,
+html.light .shadow-black\/40 {
+  --tw-shadow-color: rgba(15, 23, 42, 0.08);
+  --tw-shadow: var(--tw-shadow-colored);
+}
+
+html.light .text-emerald-300,
+html.light .text-emerald-400 {
+  color: #047857 !important;
+}
+
+html.light .text-amber-200,
+html.light .text-amber-200\/80,
+html.light .text-amber-200\/90,
+html.light .text-amber-300,
+html.light .text-amber-300\/80,
+html.light .text-amber-300\/90,
+html.light .text-amber-400 {
+  color: #b45309 !important;
+}
+
+html.light .text-blue-200,
+html.light .text-blue-300,
+html.light .text-blue-400 {
+  color: #1d4ed8 !important;
+}
+
+html.light .text-purple-200,
+html.light .text-purple-300,
+html.light .text-purple-400 {
+  color: #6d28d9 !important;
+}
+
+html.light .text-red-400,
+html.light .text-red-400\/80 {
+  color: #b91c1c !important;
+}
+
+html.light .text-orange-400 {
+  color: #c2410c !important;
+}
+
+html.light .text-teal-400 {
+  color: #0f766e !important;
+}
+
+html.light .text-cyan-300,
+html.light .text-cyan-400 {
+  color: #0e7490 !important;
+}
+
+html.light .text-zinc-300 {
+  color: #334155 !important;
+}
+
+html.light .text-zinc-400 {
+  color: #52525b !important;
+}
+
+/* Explicit light-mode surface, text, and border rules so every component turns crisp white immediately */
+html.light,
+html.light body,
+html.light #root {
+  background-color: #ffffff;
+  color: #111827;
+}
+
+html.light * {
+  scrollbar-color: #e5e7eb transparent;
+}
+
+html.light *::-webkit-scrollbar-thumb {
+  background-color: #d1d5db;
+}
+
+html.light *::-webkit-scrollbar-thumb:hover {
+  background-color: #9ca3af;
+}
+
+html.light input:-webkit-autofill,
+html.light input:-webkit-autofill:hover,
+html.light input:-webkit-autofill:focus {
+  -webkit-text-fill-color: #111827;
+  -webkit-box-shadow: 0 0 0px 1000px #ffffff inset;
+}
+
+:where(html.light) .bg-cp-bg,
+:where(html.light) .bg-cp-sidebar,
+:where(html.light) .bg-cp-card,
+:where(html.light) .cp-card {
+  background-color: #ffffff;
+}
+
+:where(html.light) .hover\:bg-cp-card:hover {
+  background-color: #ffffff;
+}
+
+:where(html.light) .bg-cp-bg\/40 {
+  background-color: rgba(255, 255, 255, 0.45);
+}
+
+:where(html.light) .bg-cp-bg\/50 {
+  background-color: rgba(255, 255, 255, 0.55);
+}
+
+:where(html.light) .bg-cp-bg\/60 {
+  background-color: rgba(255, 255, 255, 0.68);
+}
+
+:where(html.light) .bg-cp-bg\/70 {
+  background-color: rgba(255, 255, 255, 0.78);
+}
+
+:where(html.light) .bg-cp-bg\/80 {
+  background-color: rgba(255, 255, 255, 0.88);
+}
+
+:where(html.light) .bg-cp-bg\/90 {
+  background-color: rgba(255, 255, 255, 0.94);
+}
+
+:where(html.light) .bg-cp-card\/50 {
+  background-color: rgba(255, 255, 255, 0.65);
+}
+
+:where(html.light) .bg-cp-card\/60 {
+  background-color: rgba(255, 255, 255, 0.8);
+}
+
+:where(html.light) .bg-cp-card\/80 {
+  background-color: rgba(255, 255, 255, 0.92);
+}
+
+:where(html.light) .bg-cp-card\/90 {
+  background-color: rgba(255, 255, 255, 0.96);
+}
+
+:where(html.light) .bg-cp-secondary,
+:where(html.light) .cp-input {
+  background-color: #f9fafb;
+}
+
+:where(html.light) .hover\:bg-cp-secondary:hover {
+  background-color: #f9fafb;
+}
+
+:where(html.light) .bg-cp-secondary\/30 {
+  background-color: rgba(249, 250, 251, 0.65);
+}
+
+:where(html.light) .bg-cp-secondary\/40 {
+  background-color: rgba(249, 250, 251, 0.72);
+}
+
+:where(html.light) .bg-cp-secondary\/50 {
+  background-color: rgba(249, 250, 251, 0.78);
+}
+
+:where(html.light) .bg-cp-secondary\/60 {
+  background-color: rgba(249, 250, 251, 0.84);
+}
+
+:where(html.light) .bg-cp-secondary\/70 {
+  background-color: rgba(249, 250, 251, 0.9);
+}
+
+:where(html.light) .bg-cp-secondary\/80 {
+  background-color: rgba(249, 250, 251, 0.94);
+}
+
+:where(html.light) .bg-cp-elevated,
+:where(html.light) .cp-btn-secondary {
+  background-color: #f3f4f6;
+}
+
+:where(html.light) .hover\:bg-cp-elevated:hover,
+:where(html.light) .cp-btn-ghost:hover {
+  background-color: #f3f4f6;
+}
+
+:where(html.light) .bg-cp-elevated\/10 {
+  background-color: rgba(243, 244, 246, 0.45);
+}
+
+:where(html.light) .bg-cp-elevated\/40 {
+  background-color: rgba(243, 244, 246, 0.72);
+}
+
+:where(html.light) .hover\:bg-cp-elevated\/40:hover {
+  background-color: rgba(243, 244, 246, 0.72);
+}
+
+:where(html.light) .bg-cp-elevated\/50 {
+  background-color: rgba(243, 244, 246, 0.78);
+}
+
+:where(html.light) .hover\:bg-cp-elevated\/50:hover {
+  background-color: rgba(243, 244, 246, 0.78);
+}
+
+:where(html.light) .bg-cp-elevated\/60 {
+  background-color: rgba(243, 244, 246, 0.86);
+}
+
+:where(html.light) .hover\:bg-cp-elevated\/60:hover {
+  background-color: rgba(243, 244, 246, 0.86);
+}
+
+:where(html.light) .bg-cp-elevated\/70 {
+  background-color: rgba(243, 244, 246, 0.92);
+}
+
+:where(html.light) .hover\:bg-cp-border:hover {
+  background-color: #e5e7eb;
+}
+
+:where(html.light) .border-cp-border,
+:where(html.light) .border-l-cp-border,
+:where(html.light) .cp-card,
+:where(html.light) .cp-input,
+:where(html.light) .cp-btn-secondary {
+  border-color: #e5e7eb;
+}
+
+:where(html.light) .hover\:border-cp-border:hover {
+  border-color: #e5e7eb;
+}
+
+:where(html.light) .border-cp-border\/40 {
+  border-color: rgba(229, 231, 235, 0.65);
+}
+
+:where(html.light) .border-cp-border\/50 {
+  border-color: rgba(229, 231, 235, 0.75);
+}
+
+:where(html.light) .border-cp-border\/60 {
+  border-color: rgba(229, 231, 235, 0.85);
+}
+
+:where(html.light) .border-cp-border\/70 {
+  border-color: rgba(229, 231, 235, 0.92);
+}
+
+:where(html.light) .divide-cp-border > :not([hidden]) ~ :not([hidden]),
+:where(html.light) .divide-cp-border\/30 > :not([hidden]) ~ :not([hidden]),
+:where(html.light) .divide-cp-border\/40 > :not([hidden]) ~ :not([hidden]),
+:where(html.light) .divide-cp-border\/50 > :not([hidden]) ~ :not([hidden]) {
+  border-color: #e5e7eb;
+}
+
+:where(html.light) .text-cp-text,
+:where(html.light) .cp-input,
+:where(html.light) .cp-btn-secondary {
+  color: #111827;
+}
+
+:where(html.light) .hover\:text-cp-text:hover,
+:where(html.light) .cp-btn-ghost:hover {
+  color: #111827;
+}
+
+:where(html.light) .text-cp-text-secondary,
+:where(html.light) .cp-btn-ghost {
+  color: #4b5563;
+}
+
+:where(html.light) .hover\:text-cp-text-secondary:hover {
+  color: #4b5563;
+}
+
+:where(html.light) .text-cp-text-secondary\/40,
+:where(html.light) .text-cp-text-secondary\/50,
+:where(html.light) .placeholder\:text-cp-text-secondary\/50::placeholder {
+  color: rgba(75, 85, 99, 0.62);
+}
+
+:where(html.light) .text-cp-text-secondary\/60,
+:where(html.light) .text-cp-text-secondary\/70,
+:where(html.light) .placeholder\:text-cp-text-secondary\/60::placeholder {
+  color: rgba(75, 85, 99, 0.74);
+}
+
+:where(html.light) .text-cp-text-secondary\/80 {
+  color: rgba(75, 85, 99, 0.86);
+}
+
+:where(html.light) .text-cp-border {
+  color: #d1d5db;
 }
 

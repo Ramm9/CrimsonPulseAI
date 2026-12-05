@@ -1,1004 +1,1043 @@
-import { useState, useEffect, useRef, useMemo } from 'react'
-import { useSearchParams, useLocation } from 'react-router-dom'
+import { useState, useEffect, useRef, useMemo, useCallback } from 'react'
+import { useSearchParams, useLocation, Link } from 'react-router-dom'
 import {
-  Sparkles,
   Send,
   AlertTriangle,
-  GitCommit,
-  CheckSquare,
-  Square,
-  Clock,
-  Layers,
-  ArrowRight,
-  ShieldAlert,
-  Terminal,
-  Cpu,
-  Activity,
-  FileText,
-  Search,
-  Filter,
-  CheckCircle2,
-  HelpCircle,
-  ExternalLink,
+  Sparkles,
   Loader2,
+  RotateCcw,
+  PanelLeftOpen,
+  Layers,
+  Cpu,
+  BookOpen,
+  ExternalLink,
+  Search,
+  RefreshCw,
+  MessageSquarePlus,
+  X,
+  ArrowDown,
+  Clock,
 } from 'lucide-react'
 import { incidentService } from '@/services/incidentService'
 import { aiService } from '@/services/aiService'
-import type { Incident, AIMessage, EvidenceCard, DebugChecklistItem } from '@/types'
+import { isDemoModeActive } from '@/services/api'
+import type {
+  Incident,
+  AIMessage,
+  EvidenceCard,
+  DebugChecklistItem,
+  AIHypothesis,
+  RAGSourceRef,
+  RAGIndexedSource,
+  RAGStatusSummary,
+} from '@/types'
 import { SeverityBadge } from '@/components/shared/SeverityBadge'
+import { StatusBadge } from '@/components/shared/StatusBadge'
 import { MethodBadge } from '@/components/shared/MethodBadge'
-import { MarkdownRenderer } from '@/components/shared/MarkdownRenderer'
+import { Modal } from '@/components/shared/Modal'
+import { IncidentHistorySidebar } from '@/components/investigator/IncidentHistorySidebar'
+import { ChatMessageBubble } from '@/components/investigator/ChatMessageBubble'
+import {
+  InvestigationContextDrawer,
+  type EvidenceFilterType,
+  type ContextDrawerTab,
+} from '@/components/investigator/InvestigationContextDrawer'
+import { formatTimestampCompact, type ParsedCitation } from '@/utils/investigator'
 import { formatRelativeTime } from '@/utils/helpers'
 import { useAppStore } from '@/store/appStore'
-
-type EvidenceFilterType = 'all' | 'metric' | 'log' | 'trace' | 'deployment'
-
-interface Hypothesis {
-  id: string
-  title: string
-  confidence: number
-  status: 'suspected' | 'investigating' | 'refuted' | 'validated'
-  explanation: string
-  supportingEvidenceIds: string[]
-}
-
-const mockHypotheses: Record<string, Hypothesis[]> = {
-  inc_01: [
-    {
-      id: 'hyp_01_1',
-      title: 'PostgreSQL connection pool saturation via unindexed query',
-      confidence: 88,
-      status: 'suspected',
-      explanation:
-        'Materialized view query introduced in deploy v2.4.1 holds database connections for 8–12 seconds, exhausting the 20-connection pool and queueing incoming order requests.',
-      supportingEvidenceIds: ['ev_01', 'ev_02', 'ev_04'],
-    },
-    {
-      id: 'hyp_01_2',
-      title: 'Upstream gateway timeout cascade to payment processor',
-      confidence: 64,
-      status: 'suspected',
-      explanation:
-        'Cascading latency caused downstream payment validation calls to reach default 5,000ms socket timeouts, yielding secondary 504 errors.',
-      supportingEvidenceIds: ['ev_03', 'ev_05'],
-    },
-  ],
-  inc_02: [
-    {
-      id: 'hyp_02_1',
-      title: 'Django serializer extended with warehouse fields without updating OpenAPI spec',
-      confidence: 94,
-      status: 'suspected',
-      explanation:
-        'Commit d8f1a2c added sku and warehouse_id to ProductSerializer to support warehouse inventory tracking, but openapi.yaml was not regenerated or synchronized.',
-      supportingEvidenceIds: ['ev_02_01', 'ev_02_03'],
-    },
-    {
-      id: 'hyp_02_2',
-      title: 'Serializer field definition type coercion bug on stock_count',
-      confidence: 78,
-      status: 'suspected',
-      explanation:
-        'stock_count was serialized via CharField or string formatting ("42") rather than IntegerField, violating OpenAPI 2.1.0 contract expectations.',
-      supportingEvidenceIds: ['ev_02_02', 'ev_02_04'],
-    },
-  ],
-  inc_03: [
-    {
-      id: 'hyp_03_1',
-      title: 'Transient 502 Bad Gateway responses from upstream payment processor',
-      confidence: 91,
-      status: 'suspected',
-      explanation:
-        'Payment gateway status incident correlates with elevated 502 responses during webhook delivery and charge confirmation calls.',
-      supportingEvidenceIds: ['ev_03_01', 'ev_03_02'],
-    },
-    {
-      id: 'hyp_03_2',
-      title: 'Missing exponential backoff causing webhook queue worker starvation',
-      confidence: 68,
-      status: 'suspected',
-      explanation:
-        'Immediate retry attempts on 502 errors saturated Celery payment worker concurrency, preventing timely processing of subsequent requests.',
-      supportingEvidenceIds: ['ev_03_03', 'ev_03_04'],
-    },
-  ],
-  inc_04: [
-    {
-      id: 'hyp_04_1',
-      title: 'Single-key JWKS endpoint rejected pre-rotation JWT refresh requests',
-      confidence: 95,
-      status: 'suspected',
-      explanation:
-        'Deploy v1.8.3 rotated signing keys but removed the old key from the JWKS response instead of retaining it for the 24-hour expiration grace window.',
-      supportingEvidenceIds: ['ev_04_01', 'ev_04_02'],
-    },
-    {
-      id: 'hyp_04_2',
-      title: 'Auth middleware lacks multi-key verification fallback',
-      confidence: 76,
-      status: 'suspected',
-      explanation:
-        'Token verification logic expected a single static kid and threw immediate 401 Unauthorized upon seeing tokens signed with the previous key.',
-      supportingEvidenceIds: ['ev_04_02', 'ev_04_03'],
-    },
-  ],
-  inc_05: [
-    {
-      id: 'hyp_05_1',
-      title: 'Heavy Lucene segment merging following full schema index rebuild',
-      confidence: 89,
-      status: 'suspected',
-      explanation:
-        'Full index rebuild triggered intensive background segment merge operations on Elasticsearch nodes, contending for disk I/O and CPU.',
-      supportingEvidenceIds: ['ev_05_01', 'ev_05_02'],
-    },
-    {
-      id: 'hyp_05_2',
-      title: 'Search thread pool queue saturation under elevated read load',
-      confidence: 65,
-      status: 'suspected',
-      explanation:
-        'Merge thread CPU consumption reduced available worker capacity, causing incoming search queries to queue and latency to double.',
-      supportingEvidenceIds: ['ev_05_03', 'ev_05_04'],
-    },
-  ],
-}
+import { cn } from '@/utils/cn'
 
 export function AIInvestigatorPage() {
   const [searchParams] = useSearchParams()
   const location = useLocation()
   const currentProject = useAppStore((s) => s.currentProject)
+  const currentEnvironment = useAppStore((s) => s.currentEnvironment)
+  const addToast = useAppStore((s) => s.addToast)
+  const isDemo = isDemoModeActive()
+
+  // Core Backend State (strictly isolated per incident)
   const [incidents, setIncidents] = useState<Incident[]>([])
   const [selectedIncident, setSelectedIncident] = useState<Incident | null>(null)
+  const [incidentDetail, setIncidentDetail] = useState<Incident | null>(null)
+  const [investigationId, setInvestigationId] = useState<string | null>(null)
   const [messages, setMessages] = useState<AIMessage[]>([])
   const [evidenceCards, setEvidenceCards] = useState<EvidenceCard[]>([])
+  const [hypotheses, setHypotheses] = useState<AIHypothesis[]>([])
+  const [suggestedActions, setSuggestedActions] = useState<string[]>([])
+  const [suggestedQuestions, setSuggestedQuestions] = useState<string[]>([])
   const [checklist, setChecklist] = useState<DebugChecklistItem[]>([])
-  const [inputMessage, setInputMessage] = useState('')
-  const [isTyping, setIsTyping] = useState(false)
-  const [isLoadingInvestigation, setIsLoadingInvestigation] = useState(false)
-  const [evidenceFilter, setEvidenceFilter] = useState<EvidenceFilterType>('all')
-  const [activeRightTab, setActiveRightTab] = useState<'evidence' | 'hypotheses' | 'actions'>('evidence')
+  const [indexedSources, setIndexedSources] = useState<RAGIndexedSource[]>([])
+  const [ragStatus, setRagStatus] = useState<RAGStatusSummary | null>(null)
 
+  // Loading & Error States
+  const [isLoadingIncidents, setIsLoadingIncidents] = useState(true)
+  const [incidentsError, setIncidentsError] = useState<string | null>(null)
+  const [isLoadingInvestigation, setIsLoadingInvestigation] = useState(false)
+  const [investigationLoadError, setInvestigationLoadError] = useState<string | null>(null)
+  const [isTyping, setIsTyping] = useState(false)
+  const [chatError, setChatError] = useState<{
+    message: string
+    code?: string
+    failedQuestion?: string
+  } | null>(null)
+
+  // Composer & Workspace UI State
+  const [inputMessage, setInputMessage] = useState('')
+  const [sidebarSearchQuery, setSidebarSearchQuery] = useState('')
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false)
+  const [contextDrawerOpen, setContextDrawerOpen] = useState(false)
+  const [activeContextTab, setActiveContextTab] = useState<ContextDrawerTab>('evidence')
+  const [evidenceFilter, setEvidenceFilter] = useState<EvidenceFilterType>('all')
+  const [selectedCitation, setSelectedCitation] = useState<ParsedCitation | null>(null)
+  const [showJumpToLatest, setShowJumpToLatest] = useState(false)
+
+  // New Investigation Modal State
+  const [newModalOpen, setNewModalOpen] = useState(false)
+  const [modalSearchQuery, setModalSearchQuery] = useState('')
+  const [modalStatusFilter, setModalStatusFilter] = useState<'all' | 'open' | 'resolved'>('all')
+  const [isRefreshingIncidents, setIsRefreshingIncidents] = useState(false)
+
+  const scrollContainerRef = useRef<HTMLDivElement>(null)
   const messagesEndRef = useRef<HTMLDivElement>(null)
+  const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const isNearBottomRef = useRef<boolean>(true)
+  const activeIncidentRef = useRef<string | null>(null)
+  const incidentsRef = useRef<Incident[]>([])
+  const fetchSequenceRef = useRef<number>(0)
 
   useEffect(() => {
-    async function loadData() {
-      try {
-        const incList = await incidentService.getIncidents({ projectId: currentProject || undefined })
-        setIncidents(incList)
-        if (incList.length > 0) {
-          const targetId =
-            searchParams.get('incident') ||
-            (location.state as { incidentId?: string } | null)?.incidentId
-          const matched = targetId ? incList.find((i) => i.id === targetId) : null
-          const initialInc = matched || incList[0]
-          setSelectedIncident(initialInc)
-          loadInvestigation(initialInc.id, initialInc)
-        } else {
-          setSelectedIncident(null)
-          setMessages([])
-          setEvidenceCards([])
-          setChecklist([])
-        }
-      } catch (err) {
-        console.error('Failed to load incidents:', err)
+    incidentsRef.current = incidents
+  }, [incidents])
+
+  // Escape key dismisses active drawers
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (contextDrawerOpen) setContextDrawerOpen(false)
+        if (mobileSidebarOpen) setMobileSidebarOpen(false)
       }
     }
-    loadData()
-  }, [searchParams, location.state, currentProject])
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [contextDrawerOpen, mobileSidebarOpen])
 
-  const loadInvestigation = async (incidentId: string, currentInc?: Incident) => {
-    setIsLoadingInvestigation(true)
-    try {
-      const inv = await aiService.getInvestigation(incidentId)
-      if (inv && inv.incidentId === incidentId) {
-        setMessages(inv.messages)
-        setEvidenceCards(inv.evidenceCards)
-        setChecklist(inv.debugChecklist)
-      } else {
-        const inc = currentInc || incidents.find((i) => i.id === incidentId)
-        if (inc) {
-          setMessages([
-            {
-              id: `msg_init_${inc.id}_1`,
-              role: 'user',
-              content: `What is the observed anomaly and current status of ${inc.endpoint}?`,
-              timestamp: new Date().toISOString(),
-            },
-            {
-              id: `msg_init_${inc.id}_2`,
-              role: 'assistant',
-              content: `### 1. Observed Evidence (Verified Facts)
-- **Endpoint**: \`${inc.method} ${inc.endpoint}\`
-- **Reported Incident**: **${inc.title}**
-- **Severity**: ${inc.severity.toUpperCase()}
-- **Occurrences**: ${inc.occurrenceCount.toLocaleString()} events recorded
+  // Auto-resize composer textarea cleanly
+  useEffect(() => {
+    const el = textareaRef.current
+    if (!el) return
+    el.style.height = 'auto'
+    const nextHeight = Math.min(Math.max(el.scrollHeight, 40), 160)
+    el.style.height = `${nextHeight}px`
+  }, [inputMessage])
 
-### 2. Hypothesized Contributing Factors (Unconfirmed)
-- AI telemetry models are currently correlating telemetry timeseries and deployment commits for this endpoint.
+  const scrollToBottom = useCallback((behavior: ScrollBehavior = 'smooth') => {
+    messagesEndRef.current?.scrollIntoView({ behavior })
+    isNearBottomRef.current = true
+    setShowJumpToLatest(false)
+  }, [])
 
-### 3. Recommended Actions
-1. Inspect live endpoint traces in API Explorer.
-2. Review recent deployments for project \`${inc.projectId}\`.`,
-              timestamp: new Date().toISOString(),
-            },
-          ])
-          setEvidenceCards([])
-          setChecklist([])
-        }
-      }
-    } catch (err) {
-      console.error('Failed to load investigation:', err)
-    } finally {
-      setIsLoadingInvestigation(false)
-    }
+  const handleChatScroll = () => {
+    const el = scrollContainerRef.current
+    if (!el) return
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight
+    const nearBottom = distanceFromBottom < 120
+    isNearBottomRef.current = nearBottom
+    setShowJumpToLatest(!nearBottom && messages.length > 0)
   }
 
+  // Respect user scroll position: only auto-scroll when near bottom
+  useEffect(() => {
+    if (isNearBottomRef.current) {
+      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
+    }
+  }, [messages.length, isTyping])
+
+  const loadInvestigation = useCallback(
+    async (incidentId: string, currentInc?: Incident) => {
+      activeIncidentRef.current = incidentId
+      setIsLoadingInvestigation(true)
+      setInvestigationLoadError(null)
+      setChatError(null)
+      setSelectedCitation(null)
+      setIncidentDetail(null)
+
+      try {
+        const [inv, liveIncDetail] = await Promise.all([
+          aiService.getInvestigation(incidentId),
+          incidentService.getIncident(incidentId).catch(() => null),
+        ])
+        if (activeIncidentRef.current !== incidentId) return
+
+        if (liveIncDetail) {
+          setIncidentDetail(liveIncDetail)
+        }
+
+        if (inv && inv.incidentId === incidentId) {
+          setInvestigationId(inv.id)
+          setMessages(inv.messages)
+          setEvidenceCards(inv.evidenceCards)
+          setHypotheses(inv.hypotheses || [])
+          setSuggestedActions(inv.suggestedActions || [])
+          setSuggestedQuestions(inv.suggestedQuestions || [])
+          setChecklist(inv.debugChecklist)
+          setIndexedSources(inv.indexedSources || [])
+          setRagStatus(inv.ragStatus || null)
+          isNearBottomRef.current = true
+          setShowJumpToLatest(false)
+        } else {
+          setInvestigationId(null)
+          const inc = currentInc || incidentsRef.current.find((i) => i.id === incidentId)
+          setMessages([])
+          setEvidenceCards([])
+          setHypotheses([])
+          setSuggestedActions([])
+          setSuggestedQuestions([])
+          setChecklist([])
+          setIndexedSources([])
+          setRagStatus(null)
+          setInvestigationLoadError(
+            inc
+              ? `Unable to load AI investigation context for "${inc.title}" (${inc.method} ${inc.endpoint}). Check backend connectivity and retry.`
+              : 'Unable to load AI investigation context. Check backend connectivity and retry.',
+          )
+        }
+      } catch (err: any) {
+        if (activeIncidentRef.current !== incidentId) return
+        console.error('Failed to load investigation:', err)
+        setInvestigationLoadError(
+          err?.message || 'Failed to load investigation context from backend.',
+        )
+      } finally {
+        if (activeIncidentRef.current === incidentId) {
+          setIsLoadingInvestigation(false)
+        }
+      }
+    },
+    [],
+  )
+
+  const fetchIncidents = useCallback(
+    async (preferredIncidentId?: string | null, isManualRefresh = false) => {
+      const seqId = ++fetchSequenceRef.current
+      if (isManualRefresh) {
+        setIsRefreshingIncidents(true)
+      } else {
+        setIsLoadingIncidents(true)
+        activeIncidentRef.current = null
+      }
+      setIncidentsError(null)
+
+      try {
+        const incList = await incidentService.getIncidents({
+          projectId: currentProject || undefined,
+          environment: currentEnvironment,
+          throwOnError: true,
+        })
+
+        if (fetchSequenceRef.current !== seqId) return
+        setIncidents(incList)
+
+        if (incList.length > 0) {
+          const targetId =
+            preferredIncidentId ||
+            searchParams.get('incident') ||
+            (location.state as { incidentId?: string } | null)?.incidentId ||
+            activeIncidentRef.current
+
+          const matched = targetId ? incList.find((i) => i.id === targetId) : null
+          const nextInc = matched || incList[0]
+
+          setSelectedIncident(nextInc)
+          if (!isManualRefresh || activeIncidentRef.current !== nextInc.id) {
+            activeIncidentRef.current = nextInc.id
+            await loadInvestigation(nextInc.id, nextInc)
+          }
+        } else {
+          setSelectedIncident(null)
+          setIncidentDetail(null)
+          setInvestigationId(null)
+          activeIncidentRef.current = null
+          setMessages([])
+          setEvidenceCards([])
+          setHypotheses([])
+          setSuggestedActions([])
+          setSuggestedQuestions([])
+          setChecklist([])
+          setIndexedSources([])
+          setRagStatus(null)
+          setSelectedCitation(null)
+          setInvestigationLoadError(null)
+          setChatError(null)
+        }
+      } catch (err: any) {
+        if (fetchSequenceRef.current !== seqId) return
+        console.error('Failed to load incidents:', err)
+        setIncidentsError(err?.message || 'Could not retrieve incidents from backend API.')
+      } finally {
+        if (fetchSequenceRef.current === seqId) {
+          setIsLoadingIncidents(false)
+          setIsRefreshingIncidents(false)
+        }
+      }
+    },
+    [currentProject, currentEnvironment, searchParams, location.state, loadInvestigation],
+  )
+
+  useEffect(() => {
+    fetchIncidents()
+  }, [fetchIncidents])
+
   const handleSelectIncident = async (inc: Incident) => {
-    if (selectedIncident?.id === inc.id) return
-    // Immediately clear all previous state so no old conversation or evidence is visible
+    if (selectedIncident?.id === inc.id) {
+      textareaRef.current?.focus()
+      return
+    }
     setSelectedIncident(inc)
+    setIncidentDetail(null)
+    setInvestigationId(null)
     setMessages([])
     setEvidenceCards([])
+    setHypotheses([])
+    setSuggestedActions([])
+    setSuggestedQuestions([])
     setChecklist([])
+    setIndexedSources([])
+    setSelectedCitation(null)
+    setInvestigationLoadError(null)
+    setChatError(null)
     setInputMessage('')
+    setIsTyping(false)
     setIsLoadingInvestigation(true)
+    setShowJumpToLatest(false)
+    isNearBottomRef.current = true
     await loadInvestigation(inc.id, inc)
+    setTimeout(() => textareaRef.current?.focus(), 50)
   }
 
   const handleSendMessage = async (textToSend?: string) => {
-    const text = textToSend || inputMessage
-    if (!text.trim()) return
+    const text = (textToSend ?? inputMessage).trim()
+    if (!text || !selectedIncident || isTyping) return
 
+    const targetIncidentId = selectedIncident.id
+    setChatError(null)
+    setInvestigationLoadError(null)
+
+    let activeInvId = investigationId
+    if (!activeInvId) {
+      try {
+        const inv = await aiService.getInvestigation(targetIncidentId)
+        if (activeIncidentRef.current !== targetIncidentId) return
+        if (!inv) {
+          addToast({
+            type: 'error',
+            title: 'Investigation Unavailable',
+            message: 'Could not initialize investigation session for this incident.',
+          })
+          return
+        }
+        activeInvId = inv.id
+        setInvestigationId(inv.id)
+      } catch (err: any) {
+        if (activeIncidentRef.current !== targetIncidentId) return
+        addToast({
+          type: 'error',
+          title: 'Investigation Unavailable',
+          message: err?.message || 'Could not initialize investigation session.',
+        })
+        return
+      }
+    }
+
+    const tempMsgId = `local_usr_${Date.now()}`
     const userMsg: AIMessage = {
-      id: Math.random().toString(),
+      id: tempMsgId,
       role: 'user',
       content: text,
       timestamp: new Date().toISOString(),
     }
 
     setMessages((prev) => [...prev, userMsg])
-    setInputMessage('')
+    if (!textToSend) {
+      setInputMessage('')
+    }
     setIsTyping(true)
+    isNearBottomRef.current = true
+    setTimeout(() => scrollToBottom('smooth'), 40)
 
-    setTimeout(() => {
-      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
-    }, 50)
-
-    setTimeout(() => {
-      let replyContent = ''
-      const lower = text.toLowerCase()
-      const incId = selectedIncident?.id
-
-      if (incId === 'inc_02') {
-        // Contract Mismatch – Products
-        if (
-          lower.includes('evidence') ||
-          lower.includes('telemetry') ||
-          lower.includes('mismatch') ||
-          lower.includes('field') ||
-          lower.includes('drift')
-        ) {
-          replyContent = `### Observed Contract Evidence (Verified Facts)
-- **Schema Drift**: \`GET /api/products/\` response payload returns fields \`sku\` and \`warehouse_id\` not declared in OpenAPI spec \`v2.1.0\` \`[Demo Contract: OpenAPI 2.1.0]\`.
-- **Type Incompatibility**: Field \`stock_count\` is returned as String (\`"42"\`) instead of expected Integer (\`42\`) \`[Demo Schema: Type Mismatch]\`.
-- **Commit Origin**: Introduced in commit \`d8f1a2c\` ("Add warehouse inventory integration") by Sofia Petrov \`[Demo Deploy: Commit d8f1a2c]\`.
-- **Violation Volume**: 312 response contract violations recorded over the last 24 hours.`
-        } else if (
-          lower.includes('root cause') ||
-          lower.includes('cause') ||
-          lower.includes('why') ||
-          lower.includes('suspect')
-        ) {
-          replyContent = `### Possible Causes (Hypotheses under Investigation)
-- **Hypothesis 1 (Confidence: 94%)**: Serializer in \`products/serializers.py\` was extended with warehouse fields without updating \`openapi.yaml\`.
-- **Hypothesis 2 (Confidence: 78%)**: Type coercion bug in Django REST serializer formatting \`stock_count\` via string representation.
-
-*Important: These are statistical correlations and potential causes, not confirmed root causes. Complete verification checklist step #1 before applying hotfixes.*`
-        } else if (
-          lower.includes('diff') ||
-          lower.includes('spec') ||
-          lower.includes('schema') ||
-          lower.includes('serializer') ||
-          lower.includes('code') ||
-          lower.includes('fix')
-        ) {
-          replyContent = `### Contract Schema Diff: GET /api/products/
-
-| Field | OpenAPI Spec v2.1.0 | Actual API Response | Status |
-|---|---|---|---|
-| \`id\` | \`string (uuid)\` | \`string (uuid)\` | 🟢 Match |
-| \`name\` | \`string\` | \`string\` | 🟢 Match |
-| \`price\` | \`number (float)\` | \`number (float)\` | 🟢 Match |
-| \`stock_count\` | \`integer\` | \`string ("42")\` | 🔴 Type Mismatch |
-| \`sku\` | *Not defined* | \`string ("SKU-8821")\` | 🟡 Undeclared Field |
-| \`warehouse_id\` | *Not defined* | \`string ("wh_us_east_1")\` | 🟡 Undeclared Field |
-
-\`\`\`python
-# products/serializers.py
-class ProductSerializer(serializers.ModelSerializer):
-    id = serializers.UUIDField(read_only=True)
-    name = serializers.CharField(max_length=255)
-    price = serializers.DecimalField(max_digits=10, decimal_places=2)
-    stock_count = serializers.IntegerField()  # Fix: was serialized as string
-    sku = serializers.CharField(max_length=64)  # Declare in openapi.yaml
-    warehouse_id = serializers.CharField(max_length=32)  # Declare in openapi.yaml
-\`\`\`
-
-**Source**: CrimsonPulse Contract Validator vs \`openapi.yaml\` (v2.1.0).
-**Remediation**: Cast \`stock_count\` to \`IntegerField\` and sync \`openapi.yaml\` definitions.`
-        } else if (lower.includes('action') || lower.includes('remediat') || lower.includes('step')) {
-          replyContent = `### Recommended Actions for Contract Remediation
-1. **Validation Step**: Verify schema diff against \`openapi.yaml\` spec v2.1.0.
-2. **Serializer Patch**: Cast \`stock_count\` to \`serializers.IntegerField()\` in \`products/serializers.py\`.
-3. **Spec Alignment**: Declare \`sku\` and \`warehouse_id\` in \`openapi.yaml\` under \`ProductItem\`.
-4. **CI Enforcement**: Add \`prism\` / \`spectral\` contract linter to GitHub Actions build.`
-        } else {
-          replyContent = `### Analysis of "${text}"
-- **Correlated Endpoint**: \`GET /api/products/\`
-- **Observed Violation**: Schema contract drift (\`stock_count\`, \`sku\`, \`warehouse_id\`).
-- **Suspected Cause**: Django serializer update without OpenAPI spec sync (Confidence: 94%).
-- **Next Action**: Execute checklist item #3 to update serializer type coercion.`
-        }
-      } else if (incId === 'inc_03') {
-        // Payment 5xx Increase
-        if (
-          lower.includes('evidence') ||
-          lower.includes('telemetry') ||
-          lower.includes('rate') ||
-          lower.includes('error')
-        ) {
-          replyContent = `### Observed Telemetry Evidence (Verified Facts)
-- **Error Rate Drift**: 5xx error rate at 2.14% vs 0.45% baseline (423 occurrences) \`[Demo Metric: 5xx +375%]\`.
-- **Gateway Status**: Upstream payment gateway (Stripe) reported intermittent 502 Bad Gateway responses \`[Demo Log: Payment Gateway]\`.
-- **Queue Depth**: Celery \`payments_high\` worker queue backlog reached 184 jobs \`[Demo Metric: Queue Backlog]\`.`
-        } else if (lower.includes('root cause') || lower.includes('cause') || lower.includes('why')) {
-          replyContent = `### Possible Causes (Hypotheses under Investigation)
-- **Hypothesis 1 (Confidence: 91%)**: Upstream payment gateway experiencing transient 502 Bad Gateway responses during charge authorization.
-- **Hypothesis 2 (Confidence: 68%)**: Missing exponential backoff causing Celery payment worker starvation.
-
-*Important: Statistical correlations under active investigation. Complete verification checklist step #1 before rolling changes.*`
-        } else if (lower.includes('retry') || lower.includes('policy') || lower.includes('code') || lower.includes('config')) {
-          replyContent = `### Recommended Celery Retry Policy
-
-\`\`\`python
-# payments/tasks.py
-@shared_task(bind=True, max_retries=5, default_retry_delay=2)
-def process_payment_confirmation(self, transaction_id):
-    try:
-        return payment_gateway.confirm_charge(transaction_id)
-    except GatewayTransientError as exc:
-        countdown = min(120, (2 ** self.request.retries) + random.uniform(0.5, 1.5))
-        raise self.retry(exc=exc, countdown=countdown)
-\`\`\`
-
-**Remediation**: Enables exponential backoff with jitter, relieving Celery worker queue contention during upstream gateway incidents.`
-        } else {
-          replyContent = `### Recommended Actions for Payment Recovery
-1. **Validation**: Check payment gateway status page for European zone incidents.
-2. **Circuit Breaker**: Enable circuit breaker threshold (15% error rate) on payments client.
-3. **Worker Policy**: Deploy exponential backoff with jitter on Celery retry tasks.
-4. **Queue Drain**: Monitor \`payments_high\` queue drain rate.`
-        }
-      } else if (incId === 'inc_04') {
-        // Auth Token Expiry Flood
-        if (lower.includes('user') || lower.includes('affected') || lower.includes('session')) {
-          replyContent = `### Affected Session Analysis
-- **Total Failed Refreshes**: ~2,105 failed refresh attempts \`[Demo Metric: 401 Surge]\`.
-- **Unique Users Affected**: ~1,480 unique user accounts.
-- **Token Expiry TTL**: 1 hour — all pre-rotation tokens will naturally cycle out within 15 hours.
-- **Root Cause Verified**: Deploy v1.8.3 rotated signing key and removed previous key from \`/.well-known/jwks.json\` prematurely.`
-        } else if (lower.includes('evidence') || lower.includes('telemetry') || lower.includes('jwks')) {
-          replyContent = `### Observed Telemetry Evidence (Verified Facts)
-- **Failure Spike**: 401 Unauthorized rate on \`/api/auth/refresh\` jumped from 0.3% to 1.24% \`[Demo Metric: 401 +313%]\`.
-- **JWKS Endpoint**: \`/.well-known/jwks.json\` is serving only 1 key (\`kid: "key-2026-11"\`) instead of required key-ring pair \`[Demo Log: JWKS]\`.
-- **Deployment Correlation**: Deploy v1.8.3 (commit \`e7b2f91\` by Sofia Petrov) occurred 9 hours ago.`
-        } else {
-          replyContent = `### Recommended Actions for Auth Token Rotation
-1. **Immediate Patch**: Add previous public key (\`kid: "key-2026-08"\`) back into JWKS endpoint with 24-hour TTL.
-2. **Middleware**: Configure auth middleware to support multi-key verification rings.
-3. **SOP Update**: Require 48-hour key retention overlap in future rotation procedures.`
-        }
-      } else if (incId === 'inc_05') {
-        // Search Index Degradation
-        if (
-          lower.includes('evidence') ||
-          lower.includes('telemetry') ||
-          lower.includes('cluster') ||
-          lower.includes('metric')
-        ) {
-          replyContent = `### Observed Telemetry Evidence (Verified Facts)
-- **Latency Drift**: P95 latency doubled from 320ms to 680ms (P99: 1,100ms) \`[Demo Metric: P95 +112%]\`.
-- **Lucene Segment Merges**: Active segment merge I/O at 185 MB/s on data nodes \`[Demo Log: Elasticsearch]\`.
-- **Thread Pool Queue**: Search thread pool queue at 88% capacity with 23 rejected executions \`[Demo Metric: Thread Pool]\`.`
-        } else if (
-          lower.includes('command') ||
-          lower.includes('throttle') ||
-          lower.includes('curl') ||
-          lower.includes('code')
-        ) {
-          replyContent = `### Elasticsearch Segment Merge Throttle Command
-
-\`\`\`bash
-curl -X PUT "https://es-cluster.internal:9200/_cluster/settings" -H 'Content-Type: application/json' -d'
-{
-  "transient": {
-    "indices.store.throttle.max_bytes_per_sec": "40mb",
-    "index.merge.scheduler.max_thread_count": "1"
-  }
-}
-'
-\`\`\`
-
-**Effect**: Restricts merge disk I/O, allowing search query worker threads to access disk without starvation.`
-        } else {
-          replyContent = `### Recommended Actions for Search Performance Recovery
-1. **I/O Throttle**: Throttle Lucene segment merge rate to 40 MB/s via cluster settings.
-2. **Replica Scaling**: Scale Kubernetes search pods from 3 to 6 replicas.
-3. **Job Deferral**: Pause non-critical bulk indexing jobs until segment merge backlog clears.`
-        }
-      } else {
-        // inc_01: Orders Latency Spike
-        if (lower.includes('evidence') || lower.includes('telemetry') || lower.includes('data')) {
-          replyContent = `### Observed Telemetry Evidence (Verified Facts)
-- **Metric Drift**: P95 latency at 2,100ms vs 180ms baseline \`[Demo Metric: P95 +1066%]\`.
-- **Log Evidence**: pg_stat_statements logs show 847 executions of \`REFRESH MATERIALIZED VIEW\` averaging 9.4s \`[Demo Log: pg_stat_statements]\`.
-- **Trace Timeline**: Database connection hold time jumped from 62ms to 9,400ms across worker threads.
-- **Verification Status**: Hypotheses remain pending verification checklist step #1.`
-        } else if (lower.includes('root cause') || lower.includes('cause') || lower.includes('why')) {
-          replyContent = `### Possible Causes (Hypotheses under Investigation)
-- **Hypothesis 1 (Confidence: 88%)**: PostgreSQL connection pool exhaustion due to missing compound index \`(product_id, updated_at)\` in deploy v2.4.1.
-- **Hypothesis 2 (Confidence: 64%)**: Payment gateway timeout cascade from DB lock contention.
-
-*Important: I do not claim an unverified root cause without confirmation. Please execute EXPLAIN ANALYZE on the orders query to confirm.*`
-        } else if (lower.includes('query') || lower.includes('slow') || lower.includes('sql')) {
-          replyContent = `### Slow Query Performance Log
-Extracted from \`pg_stat_statements\` on \`orders_analytics\`:
-
-\`\`\`sql
-REFRESH MATERIALIZED VIEW orders_analytics AS
-SELECT o.id, o.created_at, o.total, p.name, p.category
-FROM orders o
-JOIN products p ON o.product_id = p.id
-JOIN inventory i ON p.id = i.product_id
-WHERE o.created_at > NOW() - INTERVAL '30 days'
-ORDER BY o.created_at DESC;
-\`\`\`
-
-| Execution Metric | Baseline | Observed Peak | Deviation |
-|---|---|---|---|
-| Avg Duration | 62 ms | 9,400 ms | +15,061% |
-| Total Executions | — | 847 calls | Saturation |
-| Rows Scanned | 1,200 | 2,400,000 | Sequential Scan |
-
-**Source**: \`pg_stat_statements\` catalog (Database Host: \`db-primary.production\`).
-**Remediation**: Execute \`CREATE INDEX CONCURRENTLY idx_inventory_product_date ON inventory(product_id, updated_at);\` `
-        } else if (lower.includes('action') || lower.includes('fix') || lower.includes('remediat')) {
-          replyContent = `### Recommended Actions
-1. **Validation Step**: Run \`SELECT * FROM pg_stat_activity WHERE state != 'idle'\` to confirm connection count.
-2. **Remediation**: Execute \`CREATE INDEX CONCURRENTLY idx_inventory_product_date ON inventory(product_id, updated_at);\`
-3. **Mitigation**: Increase \`MAX_CONNECTIONS\` from 20 to 50 in database router config.`
-        } else {
-          replyContent = `### Analysis of "${text}"
-- **Correlated Endpoint**: \`${selectedIncident?.endpoint}\`
-- **Observed Metric**: Current error rate is 1.82% (primarily 504 timeouts).
-- **Suspected Cause**: Database worker contention (Confidence: 88%).
-- **Next Action**: Check remediation checklist item #3 to resolve sequential scans.`
-        }
-      }
-
-      const aiMsg: AIMessage = {
-        id: Math.random().toString(),
-        role: 'assistant',
-        content: replyContent,
-        timestamp: new Date().toISOString(),
-      }
-
+    try {
+      const aiMsg = await aiService.sendMessage(activeInvId, text)
+      if (activeIncidentRef.current !== targetIncidentId) return
       setMessages((prev) => [...prev, aiMsg])
-      setIsTyping(false)
-
-      setTimeout(() => {
-        messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
-      }, 50)
-    }, 1100)
+    } catch (err: any) {
+      if (activeIncidentRef.current !== targetIncidentId) return
+      // Roll back the unsaved local user bubble so retries do not create duplicate prompts
+      setMessages((prev) => prev.filter((m) => m.id !== tempMsgId))
+      setInputMessage(text)
+      const msgText = err.message || 'Failed to get AI Investigator response.'
+      setChatError({
+        message: msgText,
+        code: err.code,
+        failedQuestion: text,
+      })
+      addToast({
+        type: 'error',
+        title: err.code === 'GEMINI_RATE_LIMITED' ? 'Gemini Rate Limit' : 'AI Response Error',
+        message: msgText,
+      })
+    } finally {
+      if (activeIncidentRef.current === targetIncidentId) {
+        setIsTyping(false)
+        if (isNearBottomRef.current) {
+          setTimeout(() => scrollToBottom('smooth'), 40)
+        }
+      }
+    }
   }
 
-  const toggleChecklist = (id: string) => {
+  const toggleChecklist = async (id: string) => {
+    const target = checklist.find((item) => item.id === id)
+    if (!target) return
+    const nextCompleted = !target.completed
     setChecklist((prev) =>
-      prev.map((item) => (item.id === id ? { ...item, completed: !item.completed } : item))
+      prev.map((item) => (item.id === id ? { ...item, completed: nextCompleted } : item)),
     )
+    if (isDemo) return
+    try {
+      await aiService.toggleChecklistItem(id, nextCompleted)
+    } catch (err: any) {
+      setChecklist((prev) =>
+        prev.map((item) => (item.id === id ? { ...item, completed: !nextCompleted } : item)),
+      )
+      addToast({
+        type: 'error',
+        title: 'Update Failed',
+        message: err.message || 'Could not save checklist status.',
+      })
+    }
   }
 
-  const filteredEvidence = useMemo(() => {
-    if (evidenceFilter === 'all') return evidenceCards
-    return evidenceCards.filter((e) => {
-      if (evidenceFilter === 'trace') return e.type === 'log' || e.type === 'correlation'
-      return e.type === evidenceFilter
+  const filteredSidebarIncidents = useMemo(() => {
+    const q = sidebarSearchQuery.trim().toLowerCase()
+    if (!q) return incidents
+    return incidents.filter(
+      (inc) =>
+        inc.title.toLowerCase().includes(q) ||
+        inc.endpoint.toLowerCase().includes(q) ||
+        inc.method.toLowerCase().includes(q) ||
+        inc.severity.toLowerCase().includes(q) ||
+        inc.status.toLowerCase().includes(q),
+    )
+  }, [incidents, sidebarSearchQuery])
+
+  const filteredModalIncidents = useMemo(() => {
+    const q = modalSearchQuery.trim().toLowerCase()
+    return incidents.filter((inc) => {
+      if (modalStatusFilter === 'open' && inc.status === 'resolved') return false
+      if (modalStatusFilter === 'resolved' && inc.status !== 'resolved') return false
+      if (!q) return true
+      return (
+        inc.title.toLowerCase().includes(q) ||
+        inc.endpoint.toLowerCase().includes(q) ||
+        inc.method.toLowerCase().includes(q) ||
+        inc.severity.toLowerCase().includes(q)
+      )
     })
-  }, [evidenceCards, evidenceFilter])
+  }, [incidents, modalSearchQuery, modalStatusFilter])
 
-  const hypotheses = useMemo(() => {
-    if (selectedIncident && mockHypotheses[selectedIncident.id]) {
-      return mockHypotheses[selectedIncident.id]
+  const latestRagRefs = useMemo(() => {
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      const m = messages[i]
+      if (m.role === 'assistant' && Array.isArray(m.evidenceRefs) && m.evidenceRefs.length > 0) {
+        const structured = m.evidenceRefs.filter(
+          (ref): ref is RAGSourceRef => typeof ref === 'object' && ref !== null,
+        )
+        if (structured.length > 0) {
+          return structured
+        }
+      }
     }
-    return [
-      {
-        id: 'hyp_gen',
-        title: 'Connection or resource pool contention',
-        confidence: 75,
-        status: 'suspected' as const,
-        explanation: 'Correlated telemetry indicates potential worker or resource contention under observed load.',
-        supportingEvidenceIds: ['ev_gen_01'],
-      },
-    ]
-  }, [selectedIncident])
+    return []
+  }, [messages])
 
-  const suggestedQuestions = useMemo(() => {
-    switch (selectedIncident?.id) {
-      case 'inc_02':
-        return [
-          'Show contract schema diff',
-          'What fields are mismatched?',
-          'What are the recommended actions?',
-          'Show serializer fix',
-        ]
-      case 'inc_03':
-        return [
-          'Show payment error rate',
-          'What are the suspected causes?',
-          'What are the recommended actions?',
-          'Show retry configuration',
-        ]
-      case 'inc_04':
-        return [
-          'Show JWKS key configuration',
-          'How many users are affected?',
-          'What are the recommended actions?',
-          'Show key rotation fix',
-        ]
-      case 'inc_05':
-        return [
-          'Show Elasticsearch cluster metrics',
-          'What are the suspected causes?',
-          'What are the recommended actions?',
-          'Show segment merge throttle command',
-        ]
-      case 'inc_01':
-      default:
-        return [
-          'What is the observed evidence?',
-          'What are the suspected causes?',
-          'What are the recommended actions?',
-          'Show me the slow query log',
-        ]
-    }
-  }, [selectedIncident?.id])
+  const openEvidenceDrawer = (tab: ContextDrawerTab = 'evidence') => {
+    setActiveContextTab(tab)
+    setContextDrawerOpen(true)
+  }
+
+  const handleInspectCitation = (citation: ParsedCitation) => {
+    setSelectedCitation(citation)
+    setActiveContextTab('evidence')
+    setContextDrawerOpen(true)
+  }
 
   return (
-    <div className="space-y-6 pb-12">
-      {/* Page Header */}
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-cp-text sm:text-3xl flex items-center gap-2.5">
-            <Sparkles className="h-7 w-7 text-cp-crimson" />
-            AI Incident Investigator
-          </h1>
-          <p className="text-sm text-cp-text-secondary">
-            Triangulates observed telemetry facts, evaluates probable causes with confidence ratings, and generates verified remediation steps
-          </p>
-        </div>
+    <div className="flex h-[calc(100vh-3.5rem)] w-full overflow-hidden bg-cp-bg text-cp-text">
+      {/* LEFT PANEL: Incident History Sidebar */}
+      <IncidentHistorySidebar
+        incidents={incidents}
+        filteredIncidents={filteredSidebarIncidents}
+        selectedIncidentId={selectedIncident?.id}
+        searchQuery={sidebarSearchQuery}
+        onSearchChange={setSidebarSearchQuery}
+        onSelectIncident={handleSelectIncident}
+        onNewInvestigation={() => {
+          setModalSearchQuery('')
+          setNewModalOpen(true)
+        }}
+        onCollapseDesktop={() => setSidebarCollapsed(true)}
+        isLoadingIncidents={isLoadingIncidents}
+        incidentsError={incidentsError}
+        onRetryIncidents={() => fetchIncidents()}
+        isCollapsedDesktop={sidebarCollapsed}
+        mobileDrawerOpen={mobileSidebarOpen}
+        onCloseMobileDrawer={() => setMobileSidebarOpen(false)}
+        environmentLabel={currentEnvironment}
+      />
 
-        <div className="flex items-center gap-2 text-xs font-mono text-cp-text-secondary">
-          <span className="flex items-center gap-1.5 rounded-full border border-cp-border bg-cp-card px-3 py-1">
-            <Cpu className="h-3.5 w-3.5 text-cp-crimson" />
-            Telemetry Reasoning Engine v4.2
-          </span>
-        </div>
-      </div>
+      {/* RIGHT PANEL: Full AI Chat Workspace */}
+      <section className="flex flex-1 flex-col min-w-0 h-full bg-cp-bg">
+        {/* Chat Workspace Header */}
+        <header className="flex items-start sm:items-center justify-between gap-3 border-b border-cp-border bg-cp-bg px-3.5 py-3 sm:px-6 shrink-0">
+          <div className="flex items-start sm:items-center gap-2.5 min-w-0">
+            {/* Mobile drawer toggle */}
+            <button
+              type="button"
+              onClick={() => setMobileSidebarOpen(true)}
+              aria-label="Open incident history"
+              className="inline-flex md:hidden items-center justify-center rounded-lg border border-cp-border bg-cp-secondary p-2 text-cp-text-secondary hover:bg-cp-elevated hover:text-cp-text transition-colors shrink-0 mt-0.5 sm:mt-0"
+            >
+              <PanelLeftOpen className="h-4 w-4" />
+            </button>
 
-      {/* 3-Panel Layout */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 min-h-[720px]">
-        {/* PANEL 1: Incident Selector (3 cols) */}
-        <div className="lg:col-span-3 rounded-xl border border-cp-border bg-cp-card p-4 flex flex-col">
-          <div className="flex items-center justify-between mb-3">
-            <h3 className="text-xs font-semibold text-cp-text-secondary uppercase">
-              Select Incident ({incidents.length})
-            </h3>
-            <span className="text-[10px] text-cp-text-secondary">Live telemetry link</span>
-          </div>
-
-          <div className="space-y-2 overflow-y-auto flex-1 max-h-[640px]">
-            {incidents.map((inc) => {
-              const isSelected = selectedIncident?.id === inc.id
-              return (
-                <div
-                  key={inc.id}
-                  onClick={() => handleSelectIncident(inc)}
-                  className={`cursor-pointer rounded-lg border p-3 transition-all ${
-                    isSelected
-                      ? 'border-cp-crimson bg-cp-elevated shadow-sm'
-                      : 'border-cp-border/60 bg-cp-secondary hover:border-cp-border'
-                  }`}
-                >
-                  <div className="flex items-center justify-between">
-                    <SeverityBadge severity={inc.severity} />
-                    <span className="text-[10px] text-cp-text-secondary font-mono">
-                      {formatRelativeTime(inc.lastOccurred)}
-                    </span>
-                  </div>
-                  <h4 className="mt-2 text-xs font-semibold text-cp-text line-clamp-1">{inc.title}</h4>
-                  <div className="mt-1 flex items-center gap-1.5 text-[11px] font-mono text-cp-text-secondary">
-                    <MethodBadge method={inc.method} />
-                    <span className="truncate">{inc.endpoint}</span>
-                  </div>
-                </div>
-              )
-            })}
-          </div>
-        </div>
-
-        {/* PANEL 2: Conversation & Investigation (5 cols) */}
-        <div className="lg:col-span-5 rounded-xl border border-cp-border bg-cp-card flex flex-col h-[740px]">
-          {/* Chat Header */}
-          <div className="p-4 border-b border-cp-border flex items-center justify-between">
-            <div className="flex items-center gap-2.5">
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-cp-crimson/15 text-cp-crimson">
-                <Cpu className="h-4 w-4" />
-              </div>
-              <div>
-                <h3 className="text-sm font-semibold text-cp-text">
-                  Thread: {selectedIncident?.title || 'Incident Investigation'}
-                </h3>
-                <span className="text-[11px] font-mono text-cp-crimson">
-                  {selectedIncident?.endpoint}
-                </span>
-              </div>
-            </div>
-            <span className="rounded bg-cp-elevated px-2 py-0.5 text-[10px] text-cp-text-secondary font-mono border border-cp-border">
-              Evidence-First
-            </span>
-          </div>
-
-          {/* Messages Stream */}
-          {isLoadingInvestigation ? (
-            <div className="flex-1 flex flex-col items-center justify-center gap-3 p-8 text-center text-cp-text-secondary">
-              <Loader2 className="h-8 w-8 animate-spin text-cp-crimson" />
-              <div>
-                <p className="text-sm font-medium text-cp-text">Loading Investigation Context...</p>
-                <p className="text-xs font-mono text-cp-text-secondary mt-1">
-                  Correlating telemetry for {selectedIncident?.title}
-                </p>
-              </div>
-            </div>
-          ) : (
-            <div className="flex-1 overflow-y-auto p-4 space-y-4">
-              {messages.map((m) => {
-                const isAssistant = m.role === 'assistant'
-                return (
-                  <div
-                    key={m.id}
-                    className={`flex gap-3 ${isAssistant ? 'justify-start' : 'justify-end'}`}
-                  >
-                    {isAssistant && (
-                      <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-cp-crimson text-white text-xs font-bold shadow-sm">
-                        CP
-                      </div>
-                    )}
-                    <div
-                      className={`max-w-[88%] rounded-xl p-3.5 text-xs leading-relaxed ${
-                        isAssistant
-                          ? 'border border-cp-border bg-cp-elevated text-cp-text border-l-2 border-l-cp-crimson'
-                          : 'bg-cp-crimson text-white'
-                      }`}
-                    >
-                      {isAssistant ? (
-                        <MarkdownRenderer content={m.content} />
-                      ) : (
-                        <div className="whitespace-pre-wrap font-sans">{m.content}</div>
-                      )}
-                      <div
-                        className={`mt-2 text-[10px] text-right ${
-                          isAssistant ? 'text-cp-text-secondary' : 'text-white/70'
-                        }`}
-                      >
-                        {new Date(m.timestamp).toLocaleTimeString()}
-                      </div>
-                    </div>
-                  </div>
-                )
-              })}
-
-              {isTyping && (
-                <div className="flex items-center gap-2 text-xs text-cp-text-secondary font-mono">
-                  <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-cp-crimson/20 text-cp-crimson text-xs font-bold">
-                    CP
-                  </div>
-                  <span>Triangulating telemetry metrics, logs, and deployment diffs...</span>
-                </div>
-              )}
-              <div ref={messagesEndRef} />
-            </div>
-          )}
-
-          {/* Suggested Quick Questions */}
-          <div className="px-4 py-2 border-t border-cp-border/50 flex flex-wrap gap-1.5 bg-cp-secondary/30">
-            {suggestedQuestions.map((q) => (
+            {/* Desktop/tablet expand button when sidebar is collapsed */}
+            {sidebarCollapsed && (
               <button
-                key={q}
-                onClick={() => handleSendMessage(q)}
-                disabled={isLoadingInvestigation || isTyping}
-                className="rounded-full border border-cp-border bg-cp-secondary px-2.5 py-1 text-[11px] text-cp-text-secondary hover:text-cp-text hover:border-cp-crimson disabled:opacity-50 transition-colors"
+                type="button"
+                onClick={() => setSidebarCollapsed(false)}
+                aria-label="Expand incident history sidebar"
+                title="Show Incident History"
+                className="hidden md:inline-flex items-center justify-center rounded-lg border border-cp-border bg-cp-secondary p-2 text-cp-text-secondary hover:bg-cp-elevated hover:text-cp-text transition-colors shrink-0"
               >
-                {q}
+                <PanelLeftOpen className="h-4 w-4" />
               </button>
-            ))}
-          </div>
+            )}
 
-          {/* Input Box */}
-          <form
-            onSubmit={(e) => {
-              e.preventDefault()
-              handleSendMessage()
-            }}
-            className="p-3 border-t border-cp-border flex gap-2"
-          >
-            <input
-              type="text"
-              value={inputMessage}
-              onChange={(e) => setInputMessage(e.target.value)}
-              disabled={isLoadingInvestigation}
-              placeholder="Ask for evidence, hypotheses, or remediation actions..."
-              className="flex-1 rounded-lg border border-cp-border bg-cp-secondary px-3 py-2 text-xs text-cp-text focus:outline-none focus:border-cp-crimson disabled:opacity-50"
-            />
-            <button
-              type="submit"
-              disabled={!inputMessage.trim() || isTyping || isLoadingInvestigation}
-              className="inline-flex items-center justify-center rounded-lg bg-cp-crimson px-4 py-2 text-xs font-semibold text-white hover:bg-cp-red disabled:opacity-50 transition-colors"
-            >
-              <Send className="h-4 w-4" />
-            </button>
-          </form>
-        </div>
+            {selectedIncident ? (
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                  <h1 className="text-sm sm:text-base font-semibold tracking-tight text-cp-text break-words line-clamp-1">
+                    {selectedIncident.title}
+                  </h1>
+                  <SeverityBadge severity={selectedIncident.severity} className="text-[10px] sm:text-[11px] shrink-0" />
+                  <StatusBadge status={selectedIncident.status} className="text-[10px] sm:text-[11px] shrink-0" />
+                </div>
 
-        {/* PANEL 3: Structured Findings & Actions (4 cols) */}
-        <div className="lg:col-span-4 rounded-xl border border-cp-border bg-cp-card flex flex-col h-[740px] overflow-hidden">
-          {/* Top Tabs */}
-          <div className="flex border-b border-cp-border bg-cp-secondary/40 text-xs">
-            <button
-              onClick={() => setActiveRightTab('evidence')}
-              className={`flex-1 py-3 px-2 text-center font-semibold transition-colors border-b-2 ${
-                activeRightTab === 'evidence'
-                  ? 'border-cp-crimson text-cp-crimson bg-cp-card'
-                  : 'border-transparent text-cp-text-secondary hover:text-cp-text'
-              }`}
-            >
-              Evidence ({evidenceCards.length})
-            </button>
-            <button
-              onClick={() => setActiveRightTab('hypotheses')}
-              className={`flex-1 py-3 px-2 text-center font-semibold transition-colors border-b-2 ${
-                activeRightTab === 'hypotheses'
-                  ? 'border-cp-crimson text-cp-crimson bg-cp-card'
-                  : 'border-transparent text-cp-text-secondary hover:text-cp-text'
-              }`}
-            >
-              Causes ({hypotheses.length})
-            </button>
-            <button
-              onClick={() => setActiveRightTab('actions')}
-              className={`flex-1 py-3 px-2 text-center font-semibold transition-colors border-b-2 ${
-                activeRightTab === 'actions'
-                  ? 'border-cp-crimson text-cp-crimson bg-cp-card'
-                  : 'border-transparent text-cp-text-secondary hover:text-cp-text'
-              }`}
-            >
-              Actions ({checklist.length})
-            </button>
-          </div>
-
-          <div className="flex-1 overflow-y-auto p-4 space-y-4">
-            {isLoadingInvestigation ? (
-              <div className="flex h-full items-center justify-center p-8 text-center text-cp-text-secondary">
-                <Loader2 className="h-6 w-6 animate-spin text-cp-crimson" />
+                <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-cp-text-secondary min-w-0">
+                  <div
+                    className="flex items-center gap-1.5 font-mono min-w-0 max-w-full"
+                    title={`${selectedIncident.method} ${selectedIncident.endpoint}`}
+                  >
+                    <MethodBadge method={selectedIncident.method} className="text-[10px] px-1.5 py-0 shrink-0" />
+                    <span className="truncate text-cp-text-secondary">{selectedIncident.endpoint}</span>
+                  </div>
+                  <span className="hidden sm:inline-flex items-center gap-1 font-mono text-[10px] text-cp-text-secondary shrink-0">
+                    <Clock className="h-3 w-3" />
+                    {selectedIncident.environment || currentEnvironment} · {formatTimestampCompact(selectedIncident.firstDetected)} → {formatTimestampCompact(selectedIncident.lastOccurred)}
+                  </span>
+                  <Link
+                    to={`/incidents/${selectedIncident.id}`}
+                    className="hidden md:inline-flex items-center gap-1 text-[11px] text-cp-text-secondary hover:text-purple-400 transition-colors shrink-0"
+                    title="Open full incident details"
+                  >
+                    <ExternalLink className="h-3 w-3" />
+                    <span>Details</span>
+                  </Link>
+                </div>
               </div>
             ) : (
+              <div className="min-w-0">
+                <h1 className="text-sm sm:text-base font-semibold text-cp-text">AI Investigator</h1>
+                <p className="text-xs text-cp-text-secondary">
+                  Select or start an incident investigation
+                </p>
+              </div>
+            )}
+          </div>
+
+          {/* Right Header Controls */}
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {/* Compact RAG Model Status */}
+            <div className="hidden lg:flex items-center gap-1.5 rounded-lg border border-cp-border bg-cp-secondary px-2.5 py-1.5 text-[11px] font-mono text-cp-text-secondary">
+              <Cpu
+                className={cn(
+                  'h-3.5 w-3.5',
+                  isDemo
+                    ? 'text-amber-400'
+                    : ragStatus?.geminiConfigured
+                      ? 'text-cp-healthy'
+                      : 'text-purple-400',
+                )}
+              />
+              <span>
+                {isDemo
+                  ? 'Demo Mode'
+                  : ragStatus
+                    ? ragStatus.geminiEnabled && ragStatus.geminiConfigured
+                      ? ragStatus.generationModel
+                      : !ragStatus.geminiEnabled
+                        ? 'Gemini Disabled'
+                        : 'API Key Missing'
+                    : 'Gemini RAG'}
+              </span>
+              {!isDemo && ragStatus && (
+                <span className="hidden xl:inline-flex items-center gap-1 border-l border-cp-border pl-2 text-cp-text-secondary">
+                  <BookOpen className="h-3 w-3 text-purple-400" />
+                  {ragStatus.documentsCount} docs
+                </span>
+              )}
+            </div>
+
+            {selectedIncident && (
               <>
-                {/* TAB 1: OBSERVED EVIDENCE */}
-                {activeRightTab === 'evidence' && (
-                  <div className="space-y-3">
-                    {/* Demo telemetry identification notice */}
-                    <div className="rounded-lg border border-amber-500/20 bg-amber-500/5 p-2.5 text-[11px] text-cp-text-secondary">
-                      <span className="font-semibold text-amber-400">Demo Telemetry Evidence: </span>
-                      Observations synthesized from centralized demo dataset.{' '}
-                      <span className="text-cp-healthy font-medium">'Verified Fact'</span> is reserved for findings
-                      backed by an identified telemetry source.
-                    </div>
+                <button
+                  type="button"
+                  onClick={() => loadInvestigation(selectedIncident.id, selectedIncident)}
+                  disabled={isLoadingInvestigation || isTyping}
+                  title="Refresh investigation context"
+                  aria-label="Refresh investigation context"
+                  className="inline-flex items-center justify-center rounded-lg border border-cp-border bg-cp-secondary p-2 text-cp-text-secondary hover:bg-cp-elevated hover:text-cp-text disabled:opacity-50 transition-colors"
+                >
+                  <RefreshCw className={cn('h-3.5 w-3.5', isLoadingInvestigation && 'animate-spin')} />
+                </button>
 
-                    {/* Evidence Sub-filter */}
-                    <div className="flex flex-wrap gap-1">
-                      {(['all', 'metric', 'log', 'trace', 'deployment'] as EvidenceFilterType[]).map((f) => (
-                        <button
-                          key={f}
-                          onClick={() => setEvidenceFilter(f)}
-                          className={`rounded px-2 py-0.5 text-[10px] font-mono capitalize transition-colors ${
-                            evidenceFilter === f
-                              ? 'bg-cp-crimson text-white font-bold'
-                              : 'bg-cp-secondary text-cp-text-secondary hover:text-cp-text'
-                          }`}
-                        >
-                          {f}
-                        </button>
-                      ))}
-                    </div>
-
-                    <div className="space-y-2.5">
-                      {filteredEvidence.map((ev) => {
-                        let typeBadge = 'bg-blue-500/15 text-blue-400'
-                        let chip = `[Demo ${ev.type.toUpperCase()}]`
-                        if (ev.type === 'metric') {
-                          typeBadge = 'bg-purple-500/15 text-purple-400'
-                          chip = '[Demo Metric]'
-                        } else if (ev.type === 'log') {
-                          typeBadge = 'bg-amber-500/15 text-amber-400'
-                          chip = '[Demo Log]'
-                        } else if (ev.type === 'deployment') {
-                          typeBadge = 'bg-blue-500/15 text-blue-400'
-                          chip = '[Demo Deploy]'
-                        } else if (ev.type === 'correlation') {
-                          typeBadge = 'bg-emerald-500/15 text-emerald-400'
-                          chip = '[Demo Correlation]'
-                        } else if (ev.type === 'pattern') {
-                          typeBadge = 'bg-cyan-500/15 text-cyan-400'
-                          chip = '[Demo Pattern]'
-                        }
-
-                        return (
-                          <div
-                            key={ev.id}
-                            className="rounded-lg border border-cp-border/70 bg-cp-secondary/60 p-3 text-xs space-y-1.5"
-                          >
-                            <div className="flex items-center justify-between">
-                              <span className="font-semibold text-cp-text flex items-center gap-1.5">
-                                {ev.type === 'metric' && <Activity className="h-3.5 w-3.5 text-purple-400" />}
-                                {ev.type === 'log' && <Terminal className="h-3.5 w-3.5 text-amber-400" />}
-                                {ev.type === 'deployment' && <GitCommit className="h-3.5 w-3.5 text-blue-400" />}
-                                {ev.type === 'correlation' && <Layers className="h-3.5 w-3.5 text-emerald-400" />}
-                                {ev.type === 'pattern' && <FileText className="h-3.5 w-3.5 text-cyan-400" />}
-                                {ev.title}
-                              </span>
-                              <span className={`text-[9px] font-mono uppercase px-1.5 py-0.5 rounded ${typeBadge}`}>
-                                {ev.type}
-                              </span>
-                            </div>
-                            <p className="text-cp-text-secondary leading-relaxed">{ev.content}</p>
-                            <div className="flex flex-wrap items-center justify-between gap-1 pt-1.5 text-[10px] font-mono border-t border-cp-border/40">
-                              <span className="text-cp-crimson font-medium">{chip}</span>
-                              {ev.verified && ev.source ? (
-                                <span className="text-cp-healthy flex items-center gap-1 font-sans">
-                                  <CheckCircle2 className="h-3 w-3 shrink-0" />
-                                  <span>
-                                    Verified Fact • <span className="text-cp-text-secondary">{ev.source}</span>
-                                  </span>
-                                </span>
-                              ) : (
-                                <span className="text-amber-400 flex items-center gap-1 font-sans">
-                                  <AlertTriangle className="h-3 w-3 shrink-0" />
-                                  <span>
-                                    Inferred Hypothesis •{' '}
-                                    <span className="text-cp-text-secondary">
-                                      {ev.source || 'Simulated Model Inference'}
-                                    </span>
-                                  </span>
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                        )
-                      })}
-                      {filteredEvidence.length === 0 && (
-                        <p className="text-xs text-cp-text-secondary text-center py-6">
-                          No evidence items match the selected filter.
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                )}
-
-                {/* TAB 2: POSSIBLE CAUSES (HYPOTHESES) */}
-                {activeRightTab === 'hypotheses' && (
-                  <div className="space-y-3">
-                    <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-300">
-                      <p className="font-semibold flex items-center gap-1.5">
-                        <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400" />
-                        Unverified Hypotheses
-                      </p>
-                      <p className="mt-1 text-[11px] text-amber-300/80 leading-normal">
-                        AI models score potential causes based on statistical correlation. These are not confirmed root
-                        causes until verified by checklist execution.
-                      </p>
-                    </div>
-
-                    <div className="space-y-3">
-                      {hypotheses.map((hyp, i) => (
-                        <div
-                          key={hyp.id}
-                          className="rounded-lg border border-cp-border bg-cp-secondary/60 p-3.5 text-xs space-y-2"
-                        >
-                          <div className="flex items-start justify-between gap-2">
-                            <span className="font-semibold text-cp-text">
-                              Hypothesis {i + 1}: {hyp.title}
-                            </span>
-                            <span className="shrink-0 rounded bg-cp-crimson/15 px-2 py-0.5 font-mono text-[11px] font-bold text-cp-crimson">
-                              {hyp.confidence}% Confidence
-                            </span>
-                          </div>
-
-                          <p className="text-cp-text-secondary leading-relaxed">{hyp.explanation}</p>
-
-                          <div className="rounded bg-cp-elevated p-2 text-[10px] font-mono text-cp-text-secondary flex items-center justify-between">
-                            <span>Supporting Evidence:</span>
-                            <span className="text-cp-text font-bold">
-                              {hyp.supportingEvidenceIds.join(', ')}
-                            </span>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {/* TAB 3: RECOMMENDED ACTIONS */}
-                {activeRightTab === 'actions' && (
-                  <div className="space-y-3">
-                    <div className="text-xs text-cp-text-secondary">
-                      Complete these prioritized steps to verify the hypothesis and deploy remediation:
-                    </div>
-
-                    <div className="space-y-2">
-                      {checklist.map((item) => (
-                        <div
-                          key={item.id}
-                          onClick={() => toggleChecklist(item.id)}
-                          className="flex items-start gap-2.5 cursor-pointer rounded-lg border border-cp-border/50 bg-cp-secondary/40 p-2.5 hover:bg-cp-elevated transition-colors text-xs"
-                        >
-                          {item.completed ? (
-                            <CheckSquare className="h-4 w-4 text-cp-healthy shrink-0 mt-0.5" />
-                          ) : (
-                            <Square className="h-4 w-4 text-cp-text-secondary shrink-0 mt-0.5" />
-                          )}
-                          <div className="flex-1 space-y-1">
-                            <div className="flex items-center justify-between">
-                              <span
-                                className={`leading-tight ${
-                                  item.completed ? 'line-through text-cp-text-secondary' : 'text-cp-text font-medium'
-                                }`}
-                              >
-                                {item.label}
-                              </span>
-                              <span
-                                className={`text-[9px] font-mono uppercase px-1.5 py-0.2 rounded font-bold ${
-                                  item.priority === 'high'
-                                    ? 'bg-cp-critical/15 text-cp-critical'
-                                    : item.priority === 'medium'
-                                    ? 'bg-cp-warning/15 text-cp-warning'
-                                    : 'bg-blue-400/15 text-blue-400'
-                                }`}
-                              >
-                                {item.priority}
-                              </span>
-                            </div>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
+                <button
+                  type="button"
+                  onClick={() => setContextDrawerOpen((prev) => !prev)}
+                  title={`${evidenceCards.length} evidence records · ${hypotheses.length} hypotheses · ${suggestedActions.length + checklist.length} actions`}
+                  className={cn(
+                    'inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors',
+                    contextDrawerOpen
+                      ? 'border-purple-500/50 bg-purple-500/15 text-purple-300'
+                      : 'border-cp-border bg-cp-secondary text-cp-text-secondary hover:bg-cp-elevated hover:text-cp-text',
+                  )}
+                >
+                  <Layers className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Context</span>
+                  <span className="rounded bg-cp-elevated px-1.5 py-0.2 text-[10px] font-mono text-cp-text">
+                    {evidenceCards.length} records
+                  </span>
+                </button>
               </>
             )}
           </div>
+        </header>
+
+        {/* Chat Scrollable Workspace + Bottom Composer */}
+        <div className="relative flex flex-1 flex-col min-w-0 min-h-0">
+          {/* Messages Stream */}
+          <div
+            ref={scrollContainerRef}
+            onScroll={handleChatScroll}
+            className="flex-1 min-h-0 overflow-y-auto"
+          >
+            <div className="mx-auto flex w-full max-w-4xl flex-col px-3.5 py-6 sm:px-6 min-h-full">
+              {isLoadingIncidents ? (
+                <div className="flex flex-1 flex-col items-center justify-center gap-3 py-16 text-center">
+                  <Loader2 className="h-7 w-7 animate-spin text-purple-400" />
+                  <p className="text-sm font-medium text-cp-text">Loading AI Investigator workspace...</p>
+                </div>
+              ) : incidentsError ? (
+                <div className="my-auto mx-auto max-w-md rounded-xl border border-cp-critical/40 bg-cp-critical/10 p-6 text-center space-y-3">
+                  <AlertTriangle className="h-7 w-7 text-cp-critical mx-auto" />
+                  <div className="space-y-1">
+                    <h2 className="text-sm font-semibold text-cp-text">Unable to Load Incidents</h2>
+                    <p className="text-xs text-cp-text-secondary break-words">{incidentsError}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => fetchIncidents()}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-purple-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-purple-500 transition-colors"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    Retry
+                  </button>
+                </div>
+              ) : !selectedIncident ? (
+                <div className="my-auto mx-auto max-w-md rounded-xl border border-cp-border bg-cp-card p-8 text-center space-y-3">
+                  <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-purple-500/30 bg-purple-500/15 text-purple-400 mx-auto">
+                    <Sparkles className="h-5 w-5" />
+                  </div>
+                  <div className="space-y-1">
+                    <h2 className="text-base font-semibold text-cp-text">No Active Incidents Found</h2>
+                    <p className="text-xs text-cp-text-secondary leading-relaxed">
+                      No incidents were found for the current project and environment ({currentEnvironment}).
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => fetchIncidents()}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-cp-border bg-cp-secondary px-3 py-1.5 text-xs font-medium text-cp-text hover:bg-cp-elevated transition-colors"
+                    >
+                      <RefreshCw className="h-3.5 w-3.5" />
+                      Refresh
+                    </button>
+                    <Link
+                      to="/incidents"
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-purple-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-purple-500 transition-colors"
+                    >
+                      Go to Incidents
+                    </Link>
+                  </div>
+                </div>
+              ) : isLoadingInvestigation ? (
+                <div className="flex flex-1 flex-col items-center justify-center gap-3 py-16 text-center">
+                  <Loader2 className="h-7 w-7 animate-spin text-purple-400" />
+                  <div className="space-y-1">
+                    <p className="text-sm font-medium text-cp-text">Loading Investigation History...</p>
+                    <p className="text-xs font-mono text-cp-text-secondary">
+                      Correlating telemetry, anomalies & pgvector index for {selectedIncident.endpoint}
+                    </p>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex flex-1 flex-col space-y-5">
+                  {investigationLoadError && (
+                    <div className="rounded-xl border border-cp-critical/40 bg-cp-critical/10 p-4 flex items-start justify-between gap-3">
+                      <div className="flex items-start gap-2.5 min-w-0">
+                        <AlertTriangle className="h-4 w-4 text-cp-critical shrink-0 mt-0.5" />
+                        <div className="space-y-1 min-w-0">
+                          <p className="text-xs font-semibold text-cp-critical">
+                            Investigation Context Unavailable
+                          </p>
+                          <p className="text-xs text-cp-text break-words">
+                            {investigationLoadError}
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => loadInvestigation(selectedIncident.id, selectedIncident)}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-cp-critical/40 bg-cp-critical/15 px-2.5 py-1.5 text-xs font-medium text-cp-critical hover:bg-cp-critical/25 shrink-0 transition-colors"
+                      >
+                        <RotateCcw className="h-3 w-3" />
+                        Retry
+                      </button>
+                    </div>
+                  )}
+
+                  {messages.length === 0 && !investigationLoadError ? (
+                    <div className="my-auto mx-auto max-w-xl py-10 text-center space-y-5">
+                      <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-purple-500/30 bg-purple-500/15 text-purple-400 mx-auto">
+                        <Sparkles className="h-6 w-6" />
+                      </div>
+                      <div className="space-y-1.5">
+                        <h2 className="text-lg font-semibold text-cp-text">
+                          Investigate {selectedIncident.title}
+                        </h2>
+                        <p className="text-xs sm:text-sm text-cp-text-secondary leading-relaxed">
+                          Ask questions grounded in PostgreSQL telemetry, anomalies, and indexed source code for{' '}
+                          <span className="font-mono text-cp-text">
+                            {selectedIncident.method} {selectedIncident.endpoint}
+                          </span>
+                          .
+                        </p>
+                      </div>
+
+                      {suggestedQuestions.length > 0 && (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 text-left">
+                          {suggestedQuestions.map((q) => (
+                            <button
+                              key={q}
+                              type="button"
+                              onClick={() => handleSendMessage(q)}
+                              disabled={isTyping}
+                              className="rounded-xl border border-cp-border bg-cp-card p-3 text-xs text-cp-text-secondary hover:border-purple-500/40 hover:bg-cp-elevated hover:text-cp-text transition-colors text-left"
+                            >
+                              {q}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    messages.map((m) => (
+                      <ChatMessageBubble
+                        key={m.id}
+                        message={m}
+                        onOpenEvidence={() => openEvidenceDrawer('evidence')}
+                        onInspectCitation={handleInspectCitation}
+                      />
+                    ))
+                  )}
+
+                  {isTyping && (
+                    <div className="flex items-start gap-2.5 sm:gap-3 justify-start">
+                      <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-purple-500/30 bg-purple-500/15 text-purple-400">
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      </div>
+                      <div className="rounded-2xl rounded-tl-sm border border-cp-border bg-cp-card px-4 py-3 text-xs text-cp-text-secondary flex items-center gap-2.5">
+                        <span>Retrieving PostgreSQL telemetry, pgvector code chunks & querying Gemini...</span>
+                      </div>
+                    </div>
+                  )}
+
+                  <div ref={messagesEndRef} />
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Floating Jump-to-Latest Button when scrolled up */}
+          {showJumpToLatest && (
+            <div className="pointer-events-none absolute bottom-32 left-0 right-0 flex justify-center z-20">
+              <button
+                type="button"
+                onClick={() => scrollToBottom('smooth')}
+                className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-cp-border bg-cp-elevated px-3 py-1.5 text-xs font-medium text-cp-text shadow-lg hover:border-purple-500/50 transition-colors"
+              >
+                <ArrowDown className="h-3.5 w-3.5 text-purple-400" />
+                <span>Jump to latest</span>
+              </button>
+            </div>
+          )}
+
+          {/* Bottom Error + Suggested Follow-ups + Fixed Chat Composer */}
+          <div className="shrink-0 border-t border-cp-border bg-cp-bg/95 px-3.5 py-3 sm:px-6">
+            <div className="mx-auto w-full max-w-4xl space-y-2.5">
+              {chatError && (
+                <div className="rounded-xl border border-cp-critical/40 bg-cp-critical/10 px-3.5 py-2.5 text-xs flex items-start justify-between gap-3">
+                  <div className="flex items-start gap-2 min-w-0">
+                    <AlertTriangle className="h-4 w-4 text-cp-critical shrink-0 mt-0.5" />
+                    <div className="min-w-0">
+                      <p className="font-semibold text-cp-critical">
+                        {chatError.code ? `${chatError.code}: ` : ''}AI Response Error
+                      </p>
+                      <p className="text-[11px] text-cp-text break-words">{chatError.message}</p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {chatError.failedQuestion && (
+                      <button
+                        type="button"
+                        onClick={() => handleSendMessage(chatError.failedQuestion)}
+                        disabled={isTyping}
+                        className="inline-flex items-center gap-1 rounded-md border border-cp-critical/40 bg-cp-critical/15 px-2.5 py-1 text-[11px] font-medium text-cp-critical hover:bg-cp-critical/25 disabled:opacity-50 transition-colors"
+                      >
+                        <RotateCcw className="h-3 w-3" />
+                        Retry
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setChatError(null)}
+                      aria-label="Dismiss error"
+                      className="rounded-md p-1 text-cp-text-secondary hover:text-cp-text transition-colors"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {selectedIncident && messages.length > 0 && suggestedQuestions.length > 0 && (
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                  {suggestedQuestions.map((q) => (
+                    <button
+                      key={q}
+                      type="button"
+                      onClick={() => handleSendMessage(q)}
+                      disabled={isLoadingInvestigation || isTyping}
+                      className="shrink-0 rounded-full border border-cp-border bg-cp-secondary px-2.5 py-1 text-[11px] text-cp-text-secondary hover:border-purple-500/50 hover:bg-cp-elevated hover:text-cp-text disabled:opacity-50 transition-colors"
+                    >
+                      {q}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  handleSendMessage()
+                }}
+                className="flex items-end gap-2 rounded-xl border border-cp-border bg-cp-secondary px-3 py-2 focus-within:border-purple-500/60 focus-within:ring-1 focus-within:ring-purple-500/30 transition-colors"
+              >
+                <textarea
+                  ref={textareaRef}
+                  rows={1}
+                  value={inputMessage}
+                  onChange={(e) => setInputMessage(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                      e.preventDefault()
+                      handleSendMessage()
+                    }
+                  }}
+                  disabled={!selectedIncident || isLoadingInvestigation}
+                  placeholder="Ask anything about this incident..."
+                  aria-label="Ask anything about this incident"
+                  className="max-h-40 min-h-[36px] flex-1 resize-none bg-transparent py-1.5 text-sm text-cp-text placeholder:text-cp-text-secondary/60 focus:outline-none disabled:opacity-50 leading-relaxed"
+                />
+
+                <button
+                  type="submit"
+                  disabled={
+                    !selectedIncident ||
+                    !inputMessage.trim() ||
+                    isTyping ||
+                    isLoadingInvestigation
+                  }
+                  aria-label="Send message"
+                  className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-purple-600 text-white transition-colors hover:bg-purple-500 disabled:opacity-40 disabled:pointer-events-none"
+                >
+                  {isTyping ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Send className="h-4 w-4" />
+                  )}
+                </button>
+              </form>
+
+              <div className="flex items-center justify-between px-1 text-[10px] text-cp-text-secondary">
+                <span>Enter to send · Shift+Enter for a new line</span>
+                {selectedIncident && !isDemo && ragStatus && (
+                  <span className="font-mono hidden sm:inline">
+                    {ragStatus.embeddedCompatibleChunks}/{ragStatus.chunksCount} embedded chunks active
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
         </div>
-      </div>
+      </section>
+
+      {/* Responsive Context Overlay Drawer (Evidence / Causes / Actions) */}
+      {selectedIncident && (
+        <InvestigationContextDrawer
+          open={contextDrawerOpen}
+          onClose={() => setContextDrawerOpen(false)}
+          activeTab={activeContextTab}
+          onTabChange={setActiveContextTab}
+          incident={selectedIncident}
+          incidentDetail={incidentDetail}
+          isLoading={isLoadingInvestigation}
+          isDemo={isDemo}
+          evidenceCards={evidenceCards}
+          evidenceFilter={evidenceFilter}
+          onEvidenceFilterChange={setEvidenceFilter}
+          latestRagRefs={latestRagRefs}
+          indexedSources={indexedSources}
+          ragStatus={ragStatus}
+          hypotheses={hypotheses}
+          suggestedActions={suggestedActions}
+          checklist={checklist}
+          onToggleChecklist={toggleChecklist}
+          selectedCitation={selectedCitation}
+          onSelectCitation={setSelectedCitation}
+        />
+      )}
+
+      {/* New Investigation Launcher Modal (uses live backend incidents) */}
+      <Modal
+        open={newModalOpen}
+        onClose={() => setNewModalOpen(false)}
+        title="Start or Switch Investigation"
+        size="lg"
+      >
+        <div className="space-y-4">
+          <div className="flex flex-col sm:flex-row gap-2">
+            <div className="relative flex-1">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-cp-text-secondary" />
+              <input
+                type="text"
+                value={modalSearchQuery}
+                onChange={(e) => setModalSearchQuery(e.target.value)}
+                placeholder="Search incidents by title, endpoint, severity..."
+                autoFocus
+                className="w-full rounded-lg border border-cp-border bg-cp-secondary pl-9 pr-3 py-2 text-xs text-cp-text placeholder:text-cp-text-secondary/60 focus:border-purple-500/60 focus:outline-none"
+              />
+            </div>
+
+            <div className="flex items-center gap-1 rounded-lg border border-cp-border bg-cp-secondary p-1 text-xs">
+              {(['all', 'open', 'resolved'] as const).map((statusKey) => (
+                <button
+                  key={statusKey}
+                  type="button"
+                  onClick={() => setModalStatusFilter(statusKey)}
+                  className={cn(
+                    'rounded-md px-2.5 py-1 capitalize transition-colors',
+                    modalStatusFilter === statusKey
+                      ? 'bg-purple-600 text-white font-medium'
+                      : 'text-cp-text-secondary hover:text-cp-text',
+                  )}
+                >
+                  {statusKey}
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => fetchIncidents(selectedIncident?.id, true)}
+              disabled={isRefreshingIncidents}
+              className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-cp-border bg-cp-secondary px-3 py-2 text-xs text-cp-text-secondary hover:bg-cp-elevated hover:text-cp-text transition-colors shrink-0"
+            >
+              <RefreshCw className={cn('h-3.5 w-3.5', isRefreshingIncidents && 'animate-spin')} />
+              <span>Sync</span>
+            </button>
+          </div>
+
+          <div className="max-h-80 overflow-y-auto space-y-2 pr-1">
+            {filteredModalIncidents.length === 0 ? (
+              <div className="rounded-lg border border-cp-border bg-cp-secondary/50 p-6 text-center text-xs text-cp-text-secondary">
+                No matching incidents in <span className="font-mono text-cp-text">{currentEnvironment}</span>.
+              </div>
+            ) : (
+              filteredModalIncidents.map((inc) => {
+                const isActive = selectedIncident?.id === inc.id
+                return (
+                  <button
+                    key={inc.id}
+                    type="button"
+                    onClick={async () => {
+                      setNewModalOpen(false)
+                      await handleSelectIncident(inc)
+                    }}
+                    className={cn(
+                      'flex w-full items-center justify-between gap-3 rounded-lg border p-3 text-left transition-colors',
+                      isActive
+                        ? 'border-purple-500/50 bg-purple-500/10'
+                        : 'border-cp-border bg-cp-secondary/50 hover:bg-cp-elevated',
+                    )}
+                  >
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex items-center gap-2">
+                        <MessageSquarePlus className="h-3.5 w-3.5 text-purple-400 shrink-0" />
+                        <span className="text-xs font-semibold text-cp-text truncate">
+                          {inc.title}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono text-cp-text-secondary">
+                        <MethodBadge method={inc.method} className="text-[10px] px-1.5 py-0" />
+                        <span className="truncate">{inc.endpoint}</span>
+                        <span>·</span>
+                        <span>{formatRelativeTime(inc.lastOccurred)}</span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <SeverityBadge severity={inc.severity} className="text-[10px]" />
+                      <StatusBadge status={inc.status} className="text-[10px]" />
+                    </div>
+                  </button>
+                )
+              })
+            )}
+          </div>
+        </div>
+      </Modal>
     </div>
   )
 }

@@ -8,8 +8,22 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-    <script type="module" crossorigin src="/assets/index-D4HYqmSu.js"></script>
-    <link rel="stylesheet" crossorigin href="/assets/index-CjUWHQ2D.css">
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem('cp_theme');
+          if (saved === 'light') {
+            document.documentElement.classList.add('light');
+            document.documentElement.setAttribute('data-theme', 'light');
+          } else {
+            document.documentElement.classList.remove('light');
+            document.documentElement.setAttribute('data-theme', 'dark');
+          }
+        } catch (e) {}
+      })();
+    </script>
+    <script type="module" crossorigin src="/assets/index-CG-tvZ9i.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/index-_SuFux-6.css">
   </head>
   <body class="bg-cp-bg text-cp-text antialiased">
     <div id="root"></div>

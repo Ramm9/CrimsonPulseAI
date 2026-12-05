@@ -28,12 +28,19 @@ export async function getApiKeys(): Promise<ApiKey[]> {
 }
 
 /**
- * Generate a new API key.
+ * Generate a new API key for a target project (defaults to organization's primary project).
  * Returns the full key only on creation — subsequent reads show masked version.
  */
-export async function generateApiKey(name: string): Promise<ApiKey & { fullKey: string }> {
+export async function generateApiKey(
+  name: string,
+  projectId?: string,
+): Promise<ApiKey & { fullKey: string }> {
   try {
-    const res = await apiClient.post<ApiKey & { fullKey: string }>('/keys/', { name })
+    const payload: Record<string, string> = { name }
+    if (projectId && projectId !== 'all') {
+      payload.projectId = projectId
+    }
+    const res = await apiClient.post<ApiKey & { fullKey: string }>('/keys/', payload)
     if (res.data && res.data.id) {
       return res.data
     }

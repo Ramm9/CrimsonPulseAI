@@ -1,4 +1,5 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
+import { useNavigate } from 'react-router-dom'
 import {
   Plug,
   Copy,
@@ -8,18 +9,21 @@ import {
   Plus,
   RefreshCw,
   Terminal,
-  ExternalLink,
   ShieldCheck,
   CheckCircle2,
   FileCode,
-  Layers,
   Eye,
   EyeOff,
   AlertTriangle,
   Lock,
+  Radio,
 } from 'lucide-react'
 import { integrationService } from '@/services/integrationService'
-import type { ApiKey } from '@/types'
+import { telemetryService, type LiveTrafficMeta } from '@/services/telemetryService'
+import { endpointService } from '@/services/endpointService'
+import { projectService } from '@/services/projectService'
+import { isDemoModeActive } from '@/services/api'
+import type { ApiKey, HttpMethod, TelemetryEvent } from '@/types'
 import { Tabs } from '@/components/shared/Tabs'
 import { Modal } from '@/components/shared/Modal'
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog'
@@ -27,22 +31,74 @@ import { formatRelativeTime } from '@/utils/helpers'
 import { useAppStore } from '@/store/appStore'
 
 export function IntegrationsPage() {
-  const { addToast } = useAppStore()
+  const navigate = useNavigate()
+  const { addToast, currentProject, currentEnvironment, projects, setProjects } = useAppStore()
+  const isDemo = isDemoModeActive()
+
   const [apiKeys, setApiKeys] = useState<ApiKey[]>([])
   const [activeTab, setActiveTab] = useState('python_sdk')
   const [copiedMap, setCopiedMap] = useState<Record<string, boolean>>({})
-  const [showKeyMap, setShowKeyMap] = useState<Record<string, boolean>>({})
+
+  // Live SDK telemetry verification state
+  const [telemetryMeta, setTelemetryMeta] = useState<LiveTrafficMeta | null>(null)
+  const [recentEvents, setRecentEvents] = useState<TelemetryEvent[]>([])
+  const [checkingPing, setCheckingPing] = useState(false)
 
   // Generate Key Modal
   const [keyModalOpen, setKeyModalOpen] = useState(false)
   const [newKeyName, setNewKeyName] = useState('')
+  const [selectedKeyProjectId, setSelectedKeyProjectId] = useState<string>('')
+  const [creatingKey, setCreatingKey] = useState(false)
   const [newlyCreatedKey, setNewlyCreatedKey] = useState<string | null>(null)
   const [showNewKey, setShowNewKey] = useState(true)
   const [acknowledgedCopy, setAcknowledgedCopy] = useState(false)
 
+  // Manual route registration state
+  const [manualProjectId, setManualProjectId] = useState<string>('')
+  const [manualMethod, setManualMethod] = useState<HttpMethod>('GET')
+  const [manualPath, setManualPath] = useState('')
+  const [registeringEndpoint, setRegisteringEndpoint] = useState(false)
+
   // Revoke Key state
   const [keyToRevoke, setKeyToRevoke] = useState<ApiKey | null>(null)
   const [rotatingKeyId, setRotatingKeyId] = useState<string | null>(null)
+
+  const refreshTelemetryStatus = useCallback(async () => {
+    setCheckingPing(true)
+    try {
+      const stream = await telemetryService.getLiveTrafficStream({
+        projectId: currentProject || undefined,
+        environment: currentEnvironment,
+        limit: 15,
+      })
+      setTelemetryMeta(stream.meta)
+      setRecentEvents(stream.events)
+    } catch {
+      // ignore initial failure
+    } finally {
+      setCheckingPing(false)
+    }
+  }, [currentProject, currentEnvironment])
+
+  useEffect(() => {
+    integrationService.getApiKeys().then(setApiKeys).catch(() => {})
+    if (projects.length === 0) {
+      projectService.getProjects().then((list) => {
+        if (list.length > 0) setProjects(list)
+      }).catch(() => {})
+    }
+  }, [projects.length, setProjects])
+
+  useEffect(() => {
+    const defaultProj =
+      (currentProject && currentProject !== 'all' ? currentProject : projects[0]?.id) || ''
+    if (defaultProj && !selectedKeyProjectId) setSelectedKeyProjectId(defaultProj)
+    if (defaultProj && !manualProjectId) setManualProjectId(defaultProj)
+  }, [currentProject, projects, selectedKeyProjectId, manualProjectId])
+
+  useEffect(() => {
+    refreshTelemetryStatus()
+  }, [refreshTelemetryStatus])
 
   const handleRotateKey = async (k: ApiKey) => {
     try {
@@ -72,14 +128,6 @@ export function IntegrationsPage() {
     }
   }
 
-  useEffect(() => {
-    async function loadKeys() {
-      const keys = await integrationService.getApiKeys()
-      setApiKeys(keys)
-    }
-    loadKeys()
-  }, [])
-
   const copyText = (key: string, text: string) => {
     navigator.clipboard.writeText(text)
     setCopiedMap((prev) => ({ ...prev, [key]: true }))
@@ -97,31 +145,92 @@ export function IntegrationsPage() {
     e.preventDefault()
     if (!newKeyName.trim()) return
 
-    const key = await integrationService.generateApiKey(newKeyName.trim())
-    setNewlyCreatedKey(key.fullKey || key.key)
-    setShowNewKey(true)
-    setAcknowledgedCopy(false)
-    const refreshed = await integrationService.getApiKeys()
-    setApiKeys(refreshed)
-    setNewKeyName('')
-    addToast({
-      type: 'success',
-      title: 'API Key Created',
-      message: `Key '${key.name}' generated. Copy the secret now.`,
-    })
+    try {
+      setCreatingKey(true)
+      const targetProj =
+        selectedKeyProjectId ||
+        (currentProject && currentProject !== 'all' ? currentProject : projects[0]?.id)
+      const key = await integrationService.generateApiKey(newKeyName.trim(), targetProj)
+      setNewlyCreatedKey(key.fullKey || key.key)
+      setShowNewKey(true)
+      setAcknowledgedCopy(false)
+      const refreshed = await integrationService.getApiKeys()
+      setApiKeys(refreshed)
+      setNewKeyName('')
+      addToast({
+        type: 'success',
+        title: 'API Key Created',
+        message: `Key '${key.name}' generated. Copy the secret now.`,
+      })
+    } catch (err: any) {
+      addToast({
+        type: 'error',
+        title: 'Generation Failed',
+        message: err.message || 'Could not generate API key.',
+      })
+    } finally {
+      setCreatingKey(false)
+    }
   }
 
   const handleRevokeKey = async () => {
     if (!keyToRevoke) return
-    await integrationService.revokeApiKey(keyToRevoke.id)
-    const refreshed = await integrationService.getApiKeys()
-    setApiKeys(refreshed)
-    setKeyToRevoke(null)
-    addToast({
-      type: 'info',
-      title: 'Key Revoked',
-      message: 'The selected API key has been revoked',
-    })
+    try {
+      await integrationService.revokeApiKey(keyToRevoke.id)
+      const refreshed = await integrationService.getApiKeys()
+      setApiKeys(refreshed)
+      setKeyToRevoke(null)
+      addToast({
+        type: 'info',
+        title: 'Key Revoked',
+        message: 'The selected API key has been revoked',
+      })
+    } catch (err: any) {
+      addToast({
+        type: 'error',
+        title: 'Revoke Failed',
+        message: err.message || 'Could not revoke API key.',
+      })
+    }
+  }
+
+  const handleManualEndpointSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    const targetProj =
+      manualProjectId ||
+      (currentProject && currentProject !== 'all' ? currentProject : projects[0]?.id)
+    if (!targetProj) {
+      addToast({
+        type: 'error',
+        title: 'Project Required',
+        message: 'Select a target project before registering an endpoint.',
+      })
+      return
+    }
+    if (!manualPath.trim()) return
+
+    try {
+      setRegisteringEndpoint(true)
+      const created = await endpointService.createEndpoint({
+        projectId: targetProj,
+        method: manualMethod,
+        path: manualPath.trim(),
+      })
+      setManualPath('')
+      addToast({
+        type: 'success',
+        title: 'Endpoint Registered',
+        message: `${created.method} ${created.path} persisted to project endpoint registry.`,
+      })
+    } catch (err: any) {
+      addToast({
+        type: 'error',
+        title: 'Registration Failed',
+        message: err.response?.data?.message || err.message || 'Could not register endpoint.',
+      })
+    } finally {
+      setRegisteringEndpoint(false)
+    }
   }
 
   const tabs = [
@@ -130,11 +239,26 @@ export function IntegrationsPage() {
     { id: 'manual_registration', label: 'Manual Discovery' },
   ]
 
-  const installCode = `pip install crimsonpulse-sdk`
+  const detectedEnv =
+    projects.find((p) => p.id === currentProject || p.slug === currentProject)?.environment ||
+    currentEnvironment ||
+    'development'
+  const detectedSdkVersion =
+    recentEvents.find((ev) => ev.sdkVersion)?.sdkVersion || 'crimsonpulse-python/1.0.0'
+  const activeEnvsList = Array.from(
+    new Set(
+      [
+        ...recentEvents.map((e) => e.environment).filter(Boolean),
+        ...projects.map((p) => p.environment).filter(Boolean),
+      ].map((env) => env.charAt(0).toUpperCase() + env.slice(1)),
+    ),
+  )
+
+  const installCode = `pip install crimsonpulse`
 
   const envExportCode = `export CRIMSONPULSE_PROJECT_KEY="YOUR_PROJECT_KEY"
 export CRIMSONPULSE_API_URL="http://127.0.0.1:8000/api/v1/ingest/events/"
-export CRIMSONPULSE_ENV="development"`
+export CRIMSONPULSE_ENV="${detectedEnv}"`
 
   const settingsCode = `# settings.py
 import os
@@ -144,7 +268,7 @@ CRIMSONPULSE_CONFIG = {
     # Best practice: configure via environment variable (or replace with YOUR_PROJECT_KEY)
     "API_KEY": os.environ.get("CRIMSONPULSE_PROJECT_KEY", "YOUR_PROJECT_KEY"),
     "API_URL": os.environ.get("CRIMSONPULSE_API_URL", "http://127.0.0.1:8000/api/v1/ingest/events/"),
-    "ENVIRONMENT": os.environ.get("CRIMSONPULSE_ENV", "development"),
+    "ENVIRONMENT": os.environ.get("CRIMSONPULSE_ENV", "${detectedEnv}"),
     "CAPTURE_HEADERS": False,  # Default False: never capture Authorization tokens, cookies, or secrets
 }
 
@@ -160,7 +284,11 @@ MIDDLEWARE = [
     # ... your existing middleware stack
 ]`
 
-  const verifyCode = `python manage.py crimsonpulse verify`
+  const verifyCode = `# Verify SDK middleware is enabled and send a test HTTP request to your instrumented Django service:
+python manage.py shell -c "from django.conf import settings; print('CrimsonPulse config:', settings.CRIMSONPULSE_CONFIG.get('ENABLED'), settings.CRIMSONPULSE_CONFIG.get('ENVIRONMENT'))"`
+
+  const sdkConnected = telemetryMeta?.sdkStatus?.connected ?? false
+  const sdkHasHistory = Boolean(telemetryMeta?.sdkStatus?.lastSeen)
 
   return (
     <div className="space-y-6 pb-12">
@@ -181,29 +309,66 @@ MIDDLEWARE = [
       <div className="rounded-xl border border-cp-border bg-cp-card p-5">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-cp-healthy/15 text-cp-healthy">
-              <CheckCircle2 className="h-5 w-5" />
+            <div
+              className={`flex h-10 w-10 items-center justify-center rounded-lg ${
+                isDemo
+                  ? 'bg-amber-500/15 text-amber-400'
+                  : sdkConnected
+                  ? 'bg-cp-healthy/15 text-cp-healthy'
+                  : sdkHasHistory
+                  ? 'bg-amber-500/15 text-amber-400'
+                  : 'bg-cp-elevated text-cp-text-secondary'
+              }`}
+            >
+              {sdkConnected ? (
+                <CheckCircle2 className="h-5 w-5" />
+              ) : sdkHasHistory ? (
+                <Radio className="h-5 w-5" />
+              ) : (
+                <Plug className="h-5 w-5" />
+              )}
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <span className="text-base font-semibold text-cp-text">Demo Telemetry Simulation Active</span>
-                <span className="h-2 w-2 rounded-full bg-cp-healthy animate-pulse" />
+                <span className="text-base font-semibold text-cp-text">
+                  {isDemo
+                    ? 'Demo Telemetry Simulation Active'
+                    : telemetryMeta?.sdkStatus?.message || 'Checking SDK Telemetry Status...'}
+                </span>
+                {sdkConnected && <span className="h-2 w-2 rounded-full bg-cp-healthy animate-pulse" />}
               </div>
               <p className="text-xs text-cp-text-secondary">
-                Synthetic telemetry streaming in demo mode • Real connection status will appear after SDK backend deployment.
+                {isDemo
+                  ? 'Synthetic telemetry streaming in demo mode.'
+                  : telemetryMeta?.sdkStatus?.lastSeen
+                  ? `Last event received ${formatRelativeTime(telemetryMeta.sdkStatus.lastSeen)} • ${(
+                      telemetryMeta.totalHistorical ?? telemetryMeta.totalMatching
+                    ).toLocaleString()} total events ingested`
+                  : `No telemetry ingested yet for ${currentEnvironment} environment.`}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-6 text-xs font-mono">
+          <div className="flex flex-wrap items-center gap-6 text-xs font-mono">
             <div>
-              <span className="text-cp-text-secondary block">Active Environments:</span>
-              <span className="text-cp-text font-bold">Production, Staging</span>
+              <span className="text-cp-text-secondary block">Project Environments:</span>
+              <span className="text-cp-text font-bold">
+                {activeEnvsList.length > 0 ? activeEnvsList.join(', ') : currentEnvironment}
+              </span>
             </div>
             <div>
-              <span className="text-cp-text-secondary block">SDK Version:</span>
-              <span className="text-cp-healthy font-bold">v1.2.3</span>
+              <span className="text-cp-text-secondary block">SDK Agent:</span>
+              <span className="text-cp-healthy font-bold">{detectedSdkVersion}</span>
             </div>
+            <button
+              type="button"
+              onClick={refreshTelemetryStatus}
+              disabled={checkingPing}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-cp-border bg-cp-elevated px-3 py-1.5 font-sans text-xs font-medium text-cp-text hover:bg-cp-border transition-colors"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${checkingPing ? 'animate-spin' : ''}`} />
+              Check SDK Ping
+            </button>
           </div>
         </div>
       </div>
@@ -231,7 +396,7 @@ MIDDLEWARE = [
                 {copiedMap['install'] ? 'Copied' : 'Copy'}
               </button>
             </div>
-            <pre className="rounded-lg border border-cp-border bg-[#0D0E12] p-3 font-mono text-xs text-cp-text overflow-x-auto">
+            <pre className="rounded-lg border border-cp-border bg-cp-secondary p-3 font-mono text-xs text-cp-text overflow-x-auto">
               {installCode}
             </pre>
           </div>
@@ -253,7 +418,7 @@ MIDDLEWARE = [
                 {copiedMap['settings'] ? 'Copied' : 'Copy'}
               </button>
             </div>
-            <pre className="rounded-lg border border-cp-border bg-[#0D0E12] p-3 font-mono text-xs text-cp-text overflow-x-auto">
+            <pre className="rounded-lg border border-cp-border bg-cp-secondary p-3 font-mono text-xs text-cp-text overflow-x-auto">
               {settingsCode}
             </pre>
 
@@ -269,7 +434,7 @@ MIDDLEWARE = [
                   {copiedMap['envExport'] ? 'Copied' : 'Copy'}
                 </button>
               </div>
-              <pre className="rounded-lg border border-cp-border/70 bg-[#0D0E12] p-2.5 font-mono text-[11px] text-cp-text-secondary overflow-x-auto">
+              <pre className="rounded-lg border border-cp-border/70 bg-cp-secondary p-2.5 font-mono text-[11px] text-cp-text-secondary overflow-x-auto">
                 {envExportCode}
               </pre>
             </div>
@@ -303,7 +468,7 @@ MIDDLEWARE = [
                 {copiedMap['middleware'] ? 'Copied' : 'Copy'}
               </button>
             </div>
-            <pre className="rounded-lg border border-cp-border bg-[#0D0E12] p-3 font-mono text-xs text-cp-text overflow-x-auto">
+            <pre className="rounded-lg border border-cp-border bg-cp-secondary p-3 font-mono text-xs text-cp-text overflow-x-auto">
               {middlewareCode}
             </pre>
           </div>
@@ -325,7 +490,7 @@ MIDDLEWARE = [
                 {copiedMap['verify'] ? 'Copied' : 'Copy'}
               </button>
             </div>
-            <pre className="rounded-lg border border-cp-border bg-[#0D0E12] p-3 font-mono text-xs text-cp-text overflow-x-auto">
+            <pre className="rounded-lg border border-cp-border bg-cp-secondary p-3 font-mono text-xs text-cp-text overflow-x-auto">
               {verifyCode}
             </pre>
           </div>
@@ -338,65 +503,79 @@ MIDDLEWARE = [
           <FileCode className="mx-auto h-12 w-12 text-cp-crimson" />
           <h3 className="mt-4 text-base font-semibold text-cp-text">Import OpenAPI / Swagger Spec</h3>
           <p className="mt-1 text-xs text-cp-text-secondary max-w-md mx-auto">
-            Upload your OpenAPI v3.0 JSON or YAML schema to automate baseline discovery and continuous contract validation.
+            Upload your OpenAPI v3.0 JSON or YAML schema on the Projects page to import route baselines into your project.
           </p>
           <button
-            onClick={() => {
-              addToast({
-                id: Math.random().toString(),
-                type: 'info',
-                title: 'OpenAPI Wizard',
-                message: 'Navigate to Contract Validation page to upload and compare schemas',
-              })
-            }}
+            type="button"
+            onClick={() => navigate('/projects')}
             className="mt-6 inline-flex items-center gap-2 rounded-lg bg-cp-crimson px-4 py-2 text-xs font-semibold text-white hover:bg-cp-red transition-colors"
           >
-            Open Specification Manager
+            Open Projects & Spec Importer
           </button>
         </div>
       )}
 
       {/* TAB 3: MANUAL REGISTRATION */}
       {activeTab === 'manual_registration' && (
-        <div className="rounded-xl border border-cp-border bg-cp-card p-6 space-y-4 max-w-xl">
+        <form
+          onSubmit={handleManualEndpointSubmit}
+          className="rounded-xl border border-cp-border bg-cp-card p-6 space-y-4 max-w-xl"
+        >
           <h3 className="text-base font-semibold text-cp-text">Manual Route Registration</h3>
           <p className="text-xs text-cp-text-secondary">
-            Manually register private internal endpoints not captured by discovery middleware.
+            Manually register internal endpoints directly into PostgreSQL before SDK traffic arrives.
           </p>
           <div className="space-y-3">
+            {projects.length > 0 && (
+              <div>
+                <label className="block text-xs font-medium text-cp-text-secondary mb-1">Target Project</label>
+                <select
+                  value={manualProjectId}
+                  onChange={(e) => setManualProjectId(e.target.value)}
+                  className="w-full rounded-lg border border-cp-border bg-cp-secondary px-3 py-2 text-xs text-cp-text"
+                >
+                  {projects.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name} ({p.environment})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
             <div>
               <label className="block text-xs font-medium text-cp-text-secondary mb-1">Method</label>
-              <select className="w-full rounded-lg border border-cp-border bg-cp-secondary px-3 py-2 text-xs text-cp-text">
-                <option>GET</option>
-                <option>POST</option>
-                <option>PUT</option>
-                <option>PATCH</option>
-                <option>DELETE</option>
+              <select
+                value={manualMethod}
+                onChange={(e) => setManualMethod(e.target.value as HttpMethod)}
+                className="w-full rounded-lg border border-cp-border bg-cp-secondary px-3 py-2 text-xs text-cp-text"
+              >
+                <option value="GET">GET</option>
+                <option value="POST">POST</option>
+                <option value="PUT">PUT</option>
+                <option value="PATCH">PATCH</option>
+                <option value="DELETE">DELETE</option>
               </select>
             </div>
             <div>
               <label className="block text-xs font-medium text-cp-text-secondary mb-1">Endpoint Path</label>
               <input
                 type="text"
+                value={manualPath}
+                onChange={(e) => setManualPath(e.target.value)}
                 placeholder="/api/v1/internal/healthz"
+                required
                 className="w-full rounded-lg border border-cp-border bg-cp-secondary px-3 py-2 text-xs font-mono text-cp-text"
               />
             </div>
             <button
-              onClick={() => {
-                addToast({
-                  id: Math.random().toString(),
-                  type: 'success',
-                  title: 'Endpoint Registered',
-                  message: 'Endpoint manually added to discovery map',
-                })
-              }}
-              className="rounded-lg bg-cp-crimson px-4 py-2 text-xs font-semibold text-white hover:bg-cp-red"
+              type="submit"
+              disabled={registeringEndpoint || !manualPath.trim()}
+              className="rounded-lg bg-cp-crimson px-4 py-2 text-xs font-semibold text-white hover:bg-cp-red disabled:opacity-50"
             >
-              Add Endpoint
+              {registeringEndpoint ? 'Registering...' : 'Add Endpoint'}
             </button>
           </div>
-        </div>
+        </form>
       )}
 
       {/* API Keys Management Section */}
@@ -437,10 +616,22 @@ MIDDLEWARE = [
               </tr>
             </thead>
             <tbody className="divide-y divide-cp-border/40 font-mono">
-              {apiKeys.map((k) => {
-                return (
-                  <tr key={k.id} className="hover:bg-cp-elevated/40">
-                    <td className="py-3 px-4 font-sans font-semibold text-cp-text">{k.name}</td>
+              {apiKeys.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="py-8 px-4 text-center font-sans text-xs text-cp-text-secondary">
+                    No ingest keys generated yet. Create a key above to start collecting SDK telemetry.
+                  </td>
+                </tr>
+              ) : (
+                apiKeys.map((k) => {
+                  return (
+                    <tr key={k.id} className="hover:bg-cp-elevated/40">
+                      <td className="py-3 px-4 font-sans font-semibold text-cp-text">
+                        <div>{k.name}</div>
+                        {k.projectName && (
+                          <div className="text-[10px] font-normal text-cp-text-secondary">{k.projectName}</div>
+                        )}
+                      </td>
                     <td className="py-3 px-4 text-cp-text-secondary">
                       <div className="flex items-center gap-2">
                         <span className="font-mono text-cp-text">{k.key}</span>
@@ -503,8 +694,9 @@ MIDDLEWARE = [
                       )}
                     </td>
                   </tr>
-                )
-              })}
+              )
+              })
+              )}
             </tbody>
           </table>
         </div>
@@ -580,6 +772,24 @@ MIDDLEWARE = [
           </div>
         ) : (
           <form onSubmit={handleGenerateKey} className="space-y-4">
+            {projects.length > 0 && (
+              <div>
+                <label className="block text-xs font-medium text-cp-text-secondary mb-1">
+                  Target Project
+                </label>
+                <select
+                  value={selectedKeyProjectId}
+                  onChange={(e) => setSelectedKeyProjectId(e.target.value)}
+                  className="w-full rounded-lg border border-cp-border bg-cp-secondary px-3 py-2 text-sm text-cp-text focus:outline-none focus:border-cp-crimson"
+                >
+                  {projects.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name} ({p.environment})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
             <div>
               <label className="block text-xs font-medium text-cp-text-secondary mb-1">
                 Key Label / Environment
@@ -588,7 +798,7 @@ MIDDLEWARE = [
                 type="text"
                 value={newKeyName}
                 onChange={(e) => setNewKeyName(e.target.value)}
-                placeholder="e.g. EU-West Production Worker"
+                placeholder="e.g. HomeSyncAI Local Worker"
                 className="w-full rounded-lg border border-cp-border bg-cp-secondary px-3 py-2 text-sm text-cp-text focus:outline-none focus:border-cp-crimson"
                 required
               />
@@ -603,9 +813,10 @@ MIDDLEWARE = [
               </button>
               <button
                 type="submit"
-                className="rounded-lg bg-cp-crimson px-4 py-2 text-xs font-semibold text-white hover:bg-cp-red"
+                disabled={creatingKey}
+                className="rounded-lg bg-cp-crimson px-4 py-2 text-xs font-semibold text-white hover:bg-cp-red disabled:opacity-50"
               >
-                Generate Key
+                {creatingKey ? 'Generating...' : 'Generate Key'}
               </button>
             </div>
           </form>

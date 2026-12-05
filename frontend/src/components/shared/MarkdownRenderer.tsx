@@ -1,5 +1,6 @@
 import React, { useState } from 'react'
-import { Copy, Check, Terminal, FileCode, CheckCircle2, AlertTriangle } from 'lucide-react'
+import { Copy, Check, Terminal } from 'lucide-react'
+import { tokenizeCodeLine } from '@/utils/investigator'
 
 interface MarkdownRendererProps {
   content: string
@@ -10,16 +11,34 @@ type Block =
   | { type: 'code'; language: string; content: string }
   | { type: 'table'; headers: string[]; rows: string[][] }
   | { type: 'heading'; level: number; text: string }
+  | { type: 'blockquote'; text: string }
+  | { type: 'hr' }
   | { type: 'list-item'; text: string; prefix?: string }
   | { type: 'paragraph'; text: string }
 
 export function MarkdownRenderer({ content, className = '' }: MarkdownRendererProps) {
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null)
 
-  const handleCopy = (code: string, index: number) => {
-    navigator.clipboard.writeText(code)
-    setCopiedIndex(index)
-    setTimeout(() => setCopiedIndex(null), 2000)
+  const handleCopy = async (code: string, index: number) => {
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(code)
+      } else {
+        const el = document.createElement('textarea')
+        el.value = code
+        el.style.position = 'fixed'
+        el.style.opacity = '0'
+        document.body.appendChild(el)
+        el.focus()
+        el.select()
+        document.execCommand('copy')
+        document.body.removeChild(el)
+      }
+      setCopiedIndex(index)
+      setTimeout(() => setCopiedIndex(null), 2000)
+    } catch {
+      // Ignore clipboard failures
+    }
   }
 
   // Parse markdown content into structured blocks
@@ -78,15 +97,29 @@ export function MarkdownRenderer({ content, className = '' }: MarkdownRendererPr
         }
       }
 
-      // Headings (### or ##)
-      if (line.startsWith('### ')) {
-        blocks.push({ type: 'heading', level: 3, text: line.slice(4).trim() })
+      // Horizontal rule
+      if (/^(-{3,}|\*{3,}|_{3,})$/.test(line.trim())) {
+        blocks.push({ type: 'hr' })
         i++
         continue
       }
-      if (line.startsWith('## ')) {
-        blocks.push({ type: 'heading', level: 2, text: line.slice(3).trim() })
+
+      // Headings (# through ####)
+      const headingMatch = line.match(/^(#{1,4})\s+(.*)$/)
+      if (headingMatch) {
+        blocks.push({ type: 'heading', level: headingMatch[1].length, text: headingMatch[2].trim() })
         i++
+        continue
+      }
+
+      // Blockquote
+      if (line.trim().startsWith('> ')) {
+        const quoteLines: string[] = []
+        while (i < lines.length && lines[i].trim().startsWith('> ')) {
+          quoteLines.push(lines[i].trim().slice(2).trim())
+          i++
+        }
+        blocks.push({ type: 'blockquote', text: quoteLines.join(' ') })
         continue
       }
 
@@ -117,20 +150,26 @@ export function MarkdownRenderer({ content, className = '' }: MarkdownRendererPr
     return blocks
   }
 
-  // Render inline spans (**bold**, `code`, plain)
+  // Render inline spans (**bold**, *italic*, `code`, plain)
   const renderInline = (text: string): React.ReactNode => {
-    // Regex splits on **bold** and `code`
-    const parts = text.split(/(\*\*.*?\*\*|`.*?`)/g)
+    const parts = text.split(/(\*\*.*?\*\*|`.*?`|\*[^*\n]+?\*)/g)
 
     return parts.map((part, idx) => {
-      if (part.startsWith('**') && part.endsWith('**')) {
+      if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
         return (
           <strong key={idx} className="font-semibold text-cp-text">
             {part.slice(2, -2)}
           </strong>
         )
       }
-      if (part.startsWith('`') && part.endsWith('`')) {
+      if (part.startsWith('*') && part.endsWith('*') && !part.startsWith('**') && part.length > 2) {
+        return (
+          <em key={idx} className="italic text-cp-text/90">
+            {part.slice(1, -1)}
+          </em>
+        )
+      }
+      if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
         const codeText = part.slice(1, -1)
         const isChip = codeText.startsWith('[') && codeText.endsWith(']')
         return (
@@ -138,8 +177,8 @@ export function MarkdownRenderer({ content, className = '' }: MarkdownRendererPr
             key={idx}
             className={`font-mono px-1.5 py-0.5 rounded text-[11px] ${
               isChip
-                ? 'bg-cp-crimson/15 text-cp-crimson font-medium border border-cp-crimson/30'
-                : 'bg-cp-card/90 text-cp-crimson border border-cp-border/60'
+                ? 'bg-purple-500/15 text-purple-300 font-medium border border-purple-500/30'
+                : 'bg-cp-elevated text-cp-text border border-cp-border/70'
             }`}
           >
             {codeText}
@@ -153,13 +192,34 @@ export function MarkdownRenderer({ content, className = '' }: MarkdownRendererPr
   const blocks = parseBlocks(content)
 
   return (
-    <div className={`space-y-3 font-sans text-xs leading-relaxed text-cp-text ${className}`}>
+    <div className={`space-y-3 font-sans text-[13px] leading-relaxed text-cp-text ${className}`}>
       {blocks.map((block, index) => {
+        if (block.type === 'hr') {
+          return <hr key={index} className="my-3 border-cp-border/70" />
+        }
+
+        if (block.type === 'blockquote') {
+          return (
+            <blockquote
+              key={index}
+              className="border-l-2 border-purple-500/50 bg-cp-secondary/50 px-3 py-2 rounded-r-md text-xs text-cp-text-secondary italic"
+            >
+              {renderInline(block.text)}
+            </blockquote>
+          )
+        }
+
         if (block.type === 'heading') {
+          const sizeClass =
+            block.level === 1
+              ? 'text-base font-semibold mt-4 mb-1.5'
+              : block.level === 2
+                ? 'text-sm font-semibold mt-4 mb-1.5'
+                : 'text-[13px] font-semibold mt-3 mb-1'
           return (
             <div
               key={index}
-              className="mt-3.5 mb-1.5 flex items-center gap-2 border-l-2 border-cp-crimson pl-2.5 font-semibold text-cp-text text-xs tracking-tight"
+              className={`flex items-center gap-2 border-l-2 border-purple-500 pl-2.5 text-cp-text tracking-tight ${sizeClass}`}
             >
               <span>{renderInline(block.text)}</span>
             </div>
@@ -167,13 +227,14 @@ export function MarkdownRenderer({ content, className = '' }: MarkdownRendererPr
         }
 
         if (block.type === 'code') {
+          const codeLines = block.content.split('\n')
           return (
             <div
               key={index}
-              className="my-3 overflow-hidden rounded-lg border border-cp-border bg-[#0B0C0E] shadow-md"
+              className="my-3 max-w-full overflow-hidden rounded-lg border border-cp-border bg-cp-secondary"
             >
-              <div className="flex items-center justify-between border-b border-cp-border/60 bg-cp-secondary/80 px-3 py-1.5 text-[11px] font-mono text-cp-text-secondary">
-                <span className="flex items-center gap-1.5 font-bold uppercase text-cp-crimson">
+              <div className="flex items-center justify-between border-b border-cp-border/70 bg-cp-elevated/60 px-3 py-1.5 text-[11px] font-mono text-cp-text-secondary">
+                <span className="flex items-center gap-1.5 font-semibold uppercase text-purple-400">
                   <Terminal className="h-3 w-3" />
                   {block.language}
                 </span>
@@ -195,8 +256,19 @@ export function MarkdownRenderer({ content, className = '' }: MarkdownRendererPr
                   )}
                 </button>
               </div>
-              <pre className="p-3 font-mono text-[11px] leading-relaxed text-cp-text overflow-x-auto selection:bg-cp-crimson/30">
-                <code>{block.content}</code>
+              <pre className="p-3 font-mono text-[11px] leading-relaxed text-cp-text overflow-x-auto selection:bg-purple-500/30">
+                <code>
+                  {codeLines.map((line, lIdx) => (
+                    <span key={lIdx} className="block whitespace-pre">
+                      {tokenizeCodeLine(line).map((tok, tIdx) => (
+                        <span key={tIdx} className={tok.className}>
+                          {tok.text}
+                        </span>
+                      ))}
+                      {line === '' ? '\u00A0' : null}
+                    </span>
+                  ))}
+                </code>
               </pre>
             </div>
           )
@@ -206,10 +278,10 @@ export function MarkdownRenderer({ content, className = '' }: MarkdownRendererPr
           return (
             <div
               key={index}
-              className="my-3 overflow-x-auto rounded-lg border border-cp-border bg-cp-card/50 shadow-sm"
+              className="my-3 max-w-full overflow-x-auto rounded-lg border border-cp-border bg-cp-secondary/50"
             >
               <table className="w-full text-left font-mono text-[11px]">
-                <thead className="border-b border-cp-border bg-cp-secondary/80 text-cp-text-secondary uppercase">
+                <thead className="border-b border-cp-border bg-cp-elevated/70 text-cp-text-secondary uppercase">
                   <tr>
                     {block.headers.map((h, hIdx) => (
                       <th key={hIdx} className="py-2 px-3 font-semibold text-cp-text">
@@ -218,7 +290,7 @@ export function MarkdownRenderer({ content, className = '' }: MarkdownRendererPr
                     ))}
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-cp-border/40">
+                <tbody className="divide-y divide-cp-border/50">
                   {block.rows.map((row, rIdx) => (
                     <tr key={rIdx} className="hover:bg-cp-elevated/40 transition-colors">
                       {row.map((cell, cIdx) => (
@@ -236,13 +308,13 @@ export function MarkdownRenderer({ content, className = '' }: MarkdownRendererPr
 
         if (block.type === 'list-item') {
           return (
-            <div key={index} className="flex items-start gap-2 pl-1">
+            <div key={index} className="flex items-start gap-2.5 pl-1">
               {block.prefix ? (
-                <span className="shrink-0 font-mono text-[11px] text-cp-crimson font-bold">
+                <span className="shrink-0 font-mono text-[11px] text-purple-400 font-semibold">
                   {block.prefix}
                 </span>
               ) : (
-                <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-cp-crimson" />
+                <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-purple-400" />
               )}
               <div className="flex-1">{renderInline(block.text)}</div>
             </div>

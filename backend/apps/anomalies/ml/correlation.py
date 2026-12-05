@@ -83,8 +83,12 @@ def _record_anomaly_and_correlate(
     if active_anom:
         prev_req_count = (active_anom.evidence or {}).get('request_count')
         telemetry_advanced = (
-            isinstance(prev_req_count, (int, float))
-            and endpoint.request_count > prev_req_count
+            (isinstance(prev_req_count, (int, float)) and endpoint.request_count > prev_req_count)
+            or (
+                prev_req_count is None
+                and endpoint.last_activity is not None
+                and endpoint.last_activity > active_anom.detected_at
+            )
         )
         if telemetry_advanced:
             merged_evidence = {**(active_anom.evidence or {}), **evidence}
@@ -95,6 +99,10 @@ def _record_anomaly_and_correlate(
             active_anom.severity = _higher_severity(active_anom.severity, severity)
             if not active_anom.environment and target_env:
                 active_anom.environment = target_env
+            active_anom.detector_source = detector_source
+            active_anom.model_version = model_version
+            active_anom.ml_model = ml_model
+            active_anom.raw_score = raw_score
             active_anom.description = description
             active_anom.evidence = merged_evidence
             active_anom.detected_at = now
@@ -105,6 +113,10 @@ def _record_anomaly_and_correlate(
                 'normalized_score',
                 'severity',
                 'environment',
+                'detector_source',
+                'model_version',
+                'ml_model',
+                'raw_score',
                 'description',
                 'evidence',
                 'detected_at',

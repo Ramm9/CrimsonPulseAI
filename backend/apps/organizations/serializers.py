@@ -5,10 +5,11 @@ from common.constants import ROLE_CHOICES
 
 class OrganizationSerializer(serializers.ModelSerializer):
     createdAt = serializers.DateTimeField(source='created_at', read_only=True)
+    retentionDays = serializers.IntegerField(source='retention_days', required=False)
 
     class Meta:
         model = Organization
-        fields = ['id', 'name', 'slug', 'plan', 'retention_days', 'createdAt']
+        fields = ['id', 'name', 'slug', 'plan', 'retention_days', 'retentionDays', 'preferences', 'createdAt']
         read_only_fields = ['id', 'slug', 'createdAt']
 
 class OrganizationMemberSerializer(serializers.ModelSerializer):

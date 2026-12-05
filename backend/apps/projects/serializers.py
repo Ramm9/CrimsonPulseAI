@@ -188,14 +188,17 @@ class ProjectAPIKeySerializer(serializers.ModelSerializer):
     """Formats API key object matching frontend ApiKey interface."""
     key = serializers.CharField(source='masked_key', read_only=True)
     prefix = serializers.CharField(source='key_prefix', read_only=True)
+    projectId = serializers.CharField(source='project_id', read_only=True)
+    projectName = serializers.CharField(source='project.name', read_only=True)
     createdAt = serializers.DateTimeField(source='created_at', read_only=True)
     lastUsed = serializers.DateTimeField(source='last_used_at', read_only=True)
 
     class Meta:
         model = ProjectAPIKey
-        fields = ['id', 'name', 'key', 'prefix', 'createdAt', 'lastUsed', 'status']
-        read_only_fields = ['id', 'key', 'prefix', 'createdAt', 'lastUsed', 'status']
+        fields = ['id', 'name', 'key', 'prefix', 'projectId', 'projectName', 'createdAt', 'lastUsed', 'status']
+        read_only_fields = ['id', 'key', 'prefix', 'projectId', 'projectName', 'createdAt', 'lastUsed', 'status']
 
 class GenerateKeySerializer(serializers.Serializer):
     name = serializers.CharField(max_length=255, required=True)
+    projectId = serializers.CharField(required=False, allow_blank=True, allow_null=True)
 

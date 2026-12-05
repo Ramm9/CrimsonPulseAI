@@ -210,3 +210,70 @@ ANOMALY_ML_WINDOW_MINUTES = int(os.environ.get('ANOMALY_ML_WINDOW_MINUTES', '5')
 ANOMALY_ML_CONTAMINATION = float(os.environ.get('ANOMALY_ML_CONTAMINATION', '0.05'))
 ANOMALY_DETECTOR_STRATEGY = os.environ.get('ANOMALY_DETECTOR_STRATEGY', 'hybrid')
 
+# Google Gemini Developer API & RAG Configuration
+def _parse_repo_paths_map(raw_value: str) -> dict[str, str]:
+    if not raw_value:
+        return {}
+    import json
+    try:
+        parsed = json.loads(raw_value)
+        if isinstance(parsed, dict):
+            return {str(k).strip(): str(v).strip() for k, v in parsed.items() if str(k).strip() and str(v).strip()}
+    except Exception:
+        pass
+    mapping = {}
+    for pair in raw_value.split(','):
+        if '=' in pair:
+            key, val = pair.split('=', 1)
+            if key.strip() and val.strip():
+                mapping[key.strip()] = val.strip()
+    return mapping
+
+def _parse_model_list(raw_value) -> list[str]:
+    if not raw_value:
+        return []
+    if isinstance(raw_value, (list, tuple)):
+        return [str(item).strip() for item in raw_value if str(item).strip()]
+    import json
+    raw_str = str(raw_value).strip()
+    if raw_str.startswith('['):
+        try:
+            parsed = json.loads(raw_str)
+            if isinstance(parsed, list):
+                return [str(item).strip() for item in parsed if str(item).strip()]
+        except Exception:
+            pass
+    return [part.strip() for part in raw_str.split(',') if part.strip()]
+
+
+GEMINI_ENABLED = os.environ.get('GEMINI_ENABLED', 'True').lower() in ('true', '1', 't', 'yes')
+GEMINI_API_KEY = os.environ.get('GEMINI_API_KEY', '').strip()
+GEMINI_MODEL = os.environ.get('GEMINI_MODEL', 'gemini-2.5-flash').strip() or 'gemini-2.5-flash'
+GEMINI_FALLBACK_MODELS = _parse_model_list(
+    os.environ.get(
+        'GEMINI_FALLBACK_MODELS',
+        'gemini-3.8-flash,gemini-3.6-flash,gemini-3.1-flash-lite,gemini-3.5-flash-lite',
+    )
+)
+GEMINI_EMBEDDING_MODEL = os.environ.get('GEMINI_EMBEDDING_MODEL', 'gemini-embedding-001').strip() or 'gemini-embedding-001'
+GEMINI_EMBEDDING_DIMENSIONS = int(os.environ.get('GEMINI_EMBEDDING_DIMENSIONS', '768'))
+GEMINI_TIMEOUT_SECONDS = float(os.environ.get('GEMINI_TIMEOUT_SECONDS', '30'))
+GEMINI_GENERATION_DEADLINE_SECONDS = float(os.environ.get('GEMINI_GENERATION_DEADLINE_SECONDS', '45.0'))
+GEMINI_MAX_OUTPUT_TOKENS = int(os.environ.get('GEMINI_MAX_OUTPUT_TOKENS', '3072'))
+GEMINI_MAX_RETRIES = int(os.environ.get('GEMINI_MAX_RETRIES', '2'))
+GEMINI_RETRY_BASE_SECONDS = float(os.environ.get('GEMINI_RETRY_BASE_SECONDS', '1.0'))
+GEMINI_RETRY_MAX_SECONDS = float(os.environ.get('GEMINI_RETRY_MAX_SECONDS', '20.0'))
+GEMINI_EMBEDDING_BATCH_SIZE = int(os.environ.get('GEMINI_EMBEDDING_BATCH_SIZE', '10'))
+GEMINI_EMBEDDING_MAX_INPUTS_PER_MINUTE = int(os.environ.get('GEMINI_EMBEDDING_MAX_INPUTS_PER_MINUTE', '70'))
+GEMINI_EMBEDDING_WINDOW_SECONDS = float(os.environ.get('GEMINI_EMBEDDING_WINDOW_SECONDS', '60'))
+GEMINI_EMBEDDING_MAX_RETRIES = int(os.environ.get('GEMINI_EMBEDDING_MAX_RETRIES', '4'))
+GEMINI_EMBEDDING_RETRY_BASE_SECONDS = float(os.environ.get('GEMINI_EMBEDDING_RETRY_BASE_SECONDS', '2.0'))
+GEMINI_EMBEDDING_RETRY_MAX_SECONDS = float(os.environ.get('GEMINI_EMBEDDING_RETRY_MAX_SECONDS', '90.0'))
+
+RAG_TOP_K = int(os.environ.get('RAG_TOP_K', '6'))
+RAG_MAX_CONTEXT_CHARS = int(os.environ.get('RAG_MAX_CONTEXT_CHARS', '24000'))
+RAG_CHUNK_SIZE = int(os.environ.get('RAG_CHUNK_SIZE', '1400'))
+RAG_CHUNK_OVERLAP = int(os.environ.get('RAG_CHUNK_OVERLAP', '200'))
+RAG_MIN_SIMILARITY = float(os.environ.get('RAG_MIN_SIMILARITY', '0.20'))
+RAG_PROJECT_REPO_PATHS = _parse_repo_paths_map(os.environ.get('RAG_PROJECT_REPO_PATHS', ''))
+

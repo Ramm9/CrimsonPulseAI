@@ -1,15 +1,23 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
 import {
   MAX_BUFFER_SIZE,
+  MAX_API_FETCH_LIMIT,
   DEFAULT_FRESHNESS_THRESHOLDS,
   mergeStreamEvents,
   matchesActiveFilters,
   computeBufferKPIs,
   computeIncrementalSinceCreated,
   computeTelemetryFreshnessState,
+  formatAvgLatencyDisplay,
+  summarizeEventError,
 } from '../src/utils/liveTraffic.ts'
 import type { TelemetryEvent } from '../src/types/index.ts'
+
+const frontendRoot = path.resolve(import.meta.dirname, '..')
+const readFrontend = (relPath: string) => readFileSync(path.join(frontendRoot, relPath), 'utf8')
 
 function makeEvent(overrides: Partial<TelemetryEvent> = {}): TelemetryEvent {
   return {
@@ -262,5 +270,41 @@ describe('LiveTraffic Stream Utilities', () => {
       thresholds: { receivingMaxAgeSeconds: 120, connectedMaxAgeSeconds: 600 },
     })
     assert.equal(customReceiving.kind, 'receiving')
+  })
+
+  it('never displays 0 ms latency when no application requests exist and summarizes errors concisely', () => {
+    assert.equal(formatAvgLatencyDisplay(0, 0), '—')
+    assert.equal(formatAvgLatencyDisplay(150, 0), '—')
+    assert.equal(formatAvgLatencyDisplay(1625.4, 100), '1625.4 ms')
+    assert.equal(MAX_API_FETCH_LIMIT, 200)
+
+    const shortErr = summarizeEventError('Bad Gateway\n  upstream timeout', 80)
+    assert.equal(shortErr.summary, 'Bad Gateway upstream timeout')
+    assert.equal(shortErr.isTruncated, false)
+
+    const longErr = summarizeEventError('A'.repeat(140), 50)
+    assert.equal(longErr.isTruncated, true)
+    assert.equal(longErr.summary.length <= 50, true)
+    assert.equal(longErr.summary.endsWith('...'), true)
+  })
+
+  it('verifies LiveTrafficPage buffer/DB separation, ConfirmDialog clear flow, pagination, and AbortController guards', () => {
+    const pageSrc = readFrontend('src/pages/LiveTrafficPage.tsx')
+    const svcSrc = readFrontend('src/services/telemetryService.ts')
+
+    assert.equal(pageSrc.includes('formatAvgLatencyDisplay(avgResponse, appCount)'), true)
+    assert.equal(pageSrc.includes("filteredEvents.length > 0 ? '—' : '0 ms'"), false)
+    assert.equal(pageSrc.includes('LIVE BUFFER (MAX 100)'), true)
+    assert.equal(pageSrc.includes('BUFFER AVG LATENCY (≤100)'), true)
+    assert.equal(pageSrc.includes('ConfirmDialog'), true)
+    assert.equal(pageSrc.includes('Clear In-Memory Live Buffer?'), true)
+    assert.equal(pageSrc.includes('fullAbortRef'), true)
+    assert.equal(pageSrc.includes('pollAbortRef'), true)
+    assert.equal(pageSrc.includes('isLiveRef'), true)
+    assert.equal(pageSrc.includes('pageSize'), true)
+    assert.equal(pageSrc.includes('MAX_API_FETCH_LIMIT'), true)
+    assert.equal(pageSrc.includes('see full error below'), true)
+    assert.equal(pageSrc.includes('Show full error'), true)
+    assert.equal(svcSrc.includes('signal: filters.signal'), true)
   })
 })

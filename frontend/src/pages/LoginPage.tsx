@@ -7,6 +7,7 @@ import { motion } from 'framer-motion'
 import { Activity, Eye, EyeOff, Loader2, AlertTriangle } from 'lucide-react'
 import { cn } from '@/utils/cn'
 import { authService } from '@/services/authService'
+import { ShapeGridBackdrop } from '@/components/shared/ShapeGridBackground'
 
 /* ------------------------------------------------------------------ */
 /* Validation schema                                                   */
@@ -26,15 +27,6 @@ type LoginFormData = z.infer<typeof loginSchema>
 function BrandedPanel() {
   return (
     <div className="relative hidden flex-1 items-center justify-center overflow-hidden bg-cp-secondary lg:flex">
-      {/* Background pattern */}
-      <div
-        className="pointer-events-none absolute inset-0"
-        style={{
-          backgroundImage:
-            'radial-gradient(circle at 1px 1px, rgba(41,44,53,0.4) 1px, transparent 0)',
-          backgroundSize: '32px 32px',
-        }}
-      />
       {/* Crimson glow */}
       <div className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 h-[500px] w-[500px] rounded-full bg-cp-crimson/8 blur-[100px]" />
 
@@ -119,12 +111,16 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="flex min-h-screen bg-cp-bg">
+    <div className="flex min-h-screen bg-cp-bg text-cp-text">
       {/* Left branded panel */}
       <BrandedPanel />
 
       {/* Right form panel */}
-      <div className="flex flex-1 items-center justify-center px-6 py-12">
+      <ShapeGridBackdrop
+        contained
+        className="flex flex-1 min-h-screen overflow-hidden"
+        contentClassName="relative z-10 flex w-full flex-1 items-center justify-center px-6 py-12"
+      >
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
@@ -275,7 +271,7 @@ export default function LoginPage() {
             </Link>
           </p>
         </motion.div>
-      </div>
+      </ShapeGridBackdrop>
     </div>
   )
 }
