@@ -11,8 +11,16 @@ from apps.accounts.serializers import (
     RegisterSerializer,
     LoginSerializer,
     ChangePasswordSerializer,
+    ForgotPasswordRequestSerializer,
+    ForgotPasswordVerifyOTPSerializer,
+    ForgotPasswordResetSerializer,
 )
-from apps.accounts.services import register_user
+from apps.accounts.services import (
+    register_user,
+    request_password_reset_otp,
+    verify_password_reset_otp,
+    reset_password_with_otp,
+)
 
 
 class PublicBearerAuthentication(BaseAuthentication):
@@ -171,4 +179,71 @@ class LogoutView(APIView):
                 {'error': True, 'message': f'Invalid or already blacklisted token: {str(e)}'},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+
+
+class ForgotPasswordRequestOTPView(APIView):
+    """Request a 6-digit email OTP for password recovery without exposing email existence."""
+    authentication_classes = [PublicBearerAuthentication]
+    permission_classes = [permissions.AllowAny]
+
+    @extend_schema(
+        request=ForgotPasswordRequestSerializer,
+        responses={
+            200: OpenApiResponse(description="Generic confirmation returned without leaking email existence."),
+            429: OpenApiResponse(description="Resend cooldown or hourly limit exceeded."),
+        },
+    )
+    def post(self, request):
+        serializer = ForgotPasswordRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        result = request_password_reset_otp(serializer.validated_data['email'])
+        return Response(result, status=status.HTTP_200_OK)
+
+
+class ForgotPasswordVerifyOTPView(APIView):
+    """Verify a 6-digit password reset OTP once and issue a single-use reset proof token."""
+    authentication_classes = [PublicBearerAuthentication]
+    permission_classes = [permissions.AllowAny]
+
+    @extend_schema(
+        request=ForgotPasswordVerifyOTPSerializer,
+        responses={
+            200: OpenApiResponse(description="OTP verified; returns single-use reset_token."),
+            400: OpenApiResponse(description="Invalid or expired verification code."),
+            429: OpenApiResponse(description="Maximum verification attempts exceeded."),
+        },
+    )
+    def post(self, request):
+        serializer = ForgotPasswordVerifyOTPSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        result = verify_password_reset_otp(
+            email=serializer.validated_data['email'],
+            raw_otp=serializer.validated_data['otp'],
+        )
+        return Response(result, status=status.HTTP_200_OK)
+
+
+class ForgotPasswordResetPasswordView(APIView):
+    """Reset account password using a verified reset_token and revoke existing refresh tokens."""
+    authentication_classes = [PublicBearerAuthentication]
+    permission_classes = [permissions.AllowAny]
+
+    @extend_schema(
+        request=ForgotPasswordResetSerializer,
+        responses={
+            200: OpenApiResponse(description="Password reset successfully and existing sessions invalidated."),
+            400: OpenApiResponse(description="Invalid reset proof or weak password."),
+        },
+    )
+    def post(self, request):
+        serializer = ForgotPasswordResetSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        result = reset_password_with_otp(
+            email=serializer.validated_data['email'],
+            reset_token=serializer.validated_data['reset_token'],
+            new_password=serializer.validated_data['new_password'],
+            confirm_password=serializer.validated_data['confirm_password'],
+        )
+        return Response(result, status=status.HTTP_200_OK)
+
 

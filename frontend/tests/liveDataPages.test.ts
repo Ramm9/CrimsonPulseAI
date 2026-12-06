@@ -66,8 +66,11 @@ describe('Live Telemetry Wiring Across All Application Pages', () => {
     const integrations = readSrc('pages/IntegrationsPage.tsx')
     assert.equal(integrations.includes('pip install crimsonpulse-sdk'), false)
     assert.equal(integrations.includes('pip install crimsonpulse'), true)
-    assert.equal(integrations.includes('endpointService.createEndpoint('), true)
-    assert.equal(integrations.includes("navigate('/projects')"), true)
+    assert.equal(integrations.includes('integrationService.getApiKeys('), true)
+    assert.equal(integrations.includes('manual_registration'), false)
+    assert.equal(integrations.includes('Manual Discovery'), false)
+    assert.equal(integrations.includes('openapi_import'), false)
+    assert.equal(integrations.includes("navigate('/projects')"), false)
 
     const settings = readSrc('pages/SettingsPage.tsx')
     assert.equal(settings.includes('Alex Chen'), false)

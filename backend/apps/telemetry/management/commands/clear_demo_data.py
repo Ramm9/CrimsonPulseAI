@@ -10,7 +10,6 @@ from apps.endpoints.models import Endpoint
 from apps.telemetry.models import TelemetryEvent
 from apps.anomalies.models import Anomaly
 from apps.incidents.models import Incident, IncidentComment, IncidentTimelineEvent
-from apps.contracts.models import APIContract, ContractViolation
 from apps.ai_assistant.models import (
     Investigation,
     InvestigationMessage,
@@ -98,12 +97,10 @@ class Command(BaseCommand):
         target_telemetry = TelemetryEvent.objects.filter(project__in=target_projects)
         target_anomalies = Anomaly.objects.filter(project__in=target_projects)
         target_incidents = Incident.objects.filter(project__in=target_projects)
-        target_contracts = APIContract.objects.filter(project__in=target_projects)
         target_keys = ProjectAPIKey.objects.filter(project__in=target_projects)
 
         target_comments = IncidentComment.objects.filter(incident__in=target_incidents)
         target_timelines = IncidentTimelineEvent.objects.filter(incident__in=target_incidents)
-        target_violations = ContractViolation.objects.filter(spec__in=target_contracts)
 
         target_investigations = Investigation.objects.filter(incident__in=target_incidents)
         target_inv_messages = InvestigationMessage.objects.filter(investigation__in=target_investigations)
@@ -123,8 +120,6 @@ class Command(BaseCommand):
             ('InvestigationMessage', target_inv_messages.count()),
             ('EvidenceCard', target_evidence.count()),
             ('DebugChecklistItem', target_checklists.count()),
-            ('APIContract', target_contracts.count()),
-            ('ContractViolation', target_violations.count()),
             ('ProjectAPIKey', target_keys.count()),
             ('Project', target_projects.count()),
             ('OrganizationMembership', target_memberships.count()),
@@ -184,12 +179,6 @@ class Command(BaseCommand):
 
                 c, _ = target_anomalies.delete()
                 deleted_counts['Anomaly'] = c
-
-                c, _ = target_violations.delete()
-                deleted_counts['ContractViolation'] = c
-
-                c, _ = target_contracts.delete()
-                deleted_counts['APIContract'] = c
 
                 c, _ = target_telemetry.delete()
                 deleted_counts['TelemetryEvent'] = c

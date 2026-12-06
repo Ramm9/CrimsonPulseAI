@@ -4,10 +4,11 @@ import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { motion } from 'framer-motion'
-import { Activity, Eye, EyeOff, Loader2, AlertTriangle } from 'lucide-react'
+import { Activity, Eye, EyeOff, Loader2, AlertTriangle, CheckCircle2 } from 'lucide-react'
 import { cn } from '@/utils/cn'
 import { authService } from '@/services/authService'
 import { ShapeGridBackdrop } from '@/components/shared/ShapeGridBackground'
+import { ForgotPasswordForm } from '@/components/auth/ForgotPasswordForm'
 
 /* ------------------------------------------------------------------ */
 /* Validation schema                                                   */
@@ -84,10 +85,14 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
   const [authError, setAuthError] = useState<string | null>(null)
+  const [isForgotPassword, setIsForgotPassword] = useState(false)
+  const [resetSuccessMessage, setResetSuccessMessage] = useState<string | null>(null)
 
   const {
     register,
     handleSubmit,
+    getValues,
+    setValue,
     formState: { errors },
   } = useForm<LoginFormData>({
     resolver: zodResolver(loginSchema),
@@ -96,6 +101,7 @@ export default function LoginPage() {
   const onSubmit = async (data: LoginFormData) => {
     setIsLoading(true)
     setAuthError(null)
+    setResetSuccessMessage(null)
 
     try {
       await authService.login({
@@ -141,135 +147,163 @@ export default function LoginPage() {
             </span>
           </Link>
 
-          <div className="text-center lg:text-left">
-            <h1 className="text-2xl font-bold text-cp-text">Welcome back</h1>
-            <p className="mt-2 text-sm text-cp-text-secondary">
-              Sign in to your CrimsonPulse account
-            </p>
-          </div>
-
-          {authError && (
-            <div className="mt-6 flex items-start gap-3 rounded-lg border border-red-500/30 bg-red-500/10 p-3.5 text-sm text-red-400">
-              <AlertTriangle className="h-5 w-5 shrink-0 text-red-400" />
-              <div className="flex-1 leading-snug">{authError}</div>
-            </div>
-          )}
-
-          <form onSubmit={handleSubmit(onSubmit)} className="mt-8 space-y-5">
-            {/* Email */}
-            <div>
-              <label
-                htmlFor="email"
-                className="mb-1.5 block text-sm font-medium text-cp-text"
-              >
-                Email
-              </label>
-              <input
-                id="email"
-                type="email"
-                autoComplete="email"
-                placeholder="you@company.com"
-                className={cn(
-                  'w-full rounded-lg border bg-cp-card px-4 py-2.5 text-sm text-cp-text placeholder:text-cp-text-secondary/50 outline-none transition-all focus:ring-2 focus:ring-cp-crimson/40',
-                  errors.email
-                    ? 'border-cp-critical focus:ring-cp-critical/40'
-                    : 'border-cp-border focus:border-cp-crimson/50'
-                )}
-                {...register('email')}
-              />
-              {errors.email && (
-                <p className="mt-1.5 text-xs text-cp-critical">
-                  {errors.email.message}
+          {isForgotPassword ? (
+            <ForgotPasswordForm
+              initialEmail={getValues('email') || ''}
+              onBackToLogin={() => setIsForgotPassword(false)}
+              onResetComplete={(resetEmail, message) => {
+                setIsForgotPassword(false)
+                setAuthError(null)
+                setResetSuccessMessage(message)
+                setValue('email', resetEmail)
+                setValue('password', '')
+              }}
+            />
+          ) : (
+            <>
+              <div className="text-center lg:text-left">
+                <h1 className="text-2xl font-bold text-cp-text">Welcome back</h1>
+                <p className="mt-2 text-sm text-cp-text-secondary">
+                  Sign in to your CrimsonPulse account
                 </p>
-              )}
-            </div>
+              </div>
 
-            {/* Password */}
-            <div>
-              <label
-                htmlFor="password"
-                className="mb-1.5 block text-sm font-medium text-cp-text"
-              >
-                Password
-              </label>
-              <div className="relative">
-                <input
-                  id="password"
-                  type={showPassword ? 'text' : 'password'}
-                  autoComplete="current-password"
-                  placeholder="••••••••"
-                  className={cn(
-                    'w-full rounded-lg border bg-cp-card px-4 py-2.5 pr-10 text-sm text-cp-text placeholder:text-cp-text-secondary/50 outline-none transition-all focus:ring-2 focus:ring-cp-crimson/40',
-                    errors.password
-                      ? 'border-cp-critical focus:ring-cp-critical/40'
-                      : 'border-cp-border focus:border-cp-crimson/50'
+              {resetSuccessMessage && (
+                <div className="mt-6 flex items-start gap-3 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3.5 text-sm text-emerald-300">
+                  <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-400" />
+                  <div className="flex-1 leading-snug">{resetSuccessMessage}</div>
+                </div>
+              )}
+
+              {authError && (
+                <div className="mt-6 flex items-start gap-3 rounded-lg border border-red-500/30 bg-red-500/10 p-3.5 text-sm text-red-400">
+                  <AlertTriangle className="h-5 w-5 shrink-0 text-red-400" />
+                  <div className="flex-1 leading-snug">{authError}</div>
+                </div>
+              )}
+
+              <form onSubmit={handleSubmit(onSubmit)} className="mt-8 space-y-5">
+                {/* Email */}
+                <div>
+                  <label
+                    htmlFor="email"
+                    className="mb-1.5 block text-sm font-medium text-cp-text"
+                  >
+                    Email
+                  </label>
+                  <input
+                    id="email"
+                    type="email"
+                    autoComplete="email"
+                    placeholder="you@company.com"
+                    className={cn(
+                      'w-full rounded-lg border bg-cp-card px-4 py-2.5 text-sm text-cp-text placeholder:text-cp-text-secondary/50 outline-none transition-all focus:ring-2 focus:ring-cp-crimson/40',
+                      errors.email
+                        ? 'border-cp-critical focus:ring-cp-critical/40'
+                        : 'border-cp-border focus:border-cp-crimson/50'
+                    )}
+                    {...register('email')}
+                  />
+                  {errors.email && (
+                    <p className="mt-1.5 text-xs text-cp-critical">
+                      {errors.email.message}
+                    </p>
                   )}
-                  {...register('password')}
-                />
+                </div>
+
+                {/* Password */}
+                <div>
+                  <label
+                    htmlFor="password"
+                    className="mb-1.5 block text-sm font-medium text-cp-text"
+                  >
+                    Password
+                  </label>
+                  <div className="relative">
+                    <input
+                      id="password"
+                      type={showPassword ? 'text' : 'password'}
+                      autoComplete="current-password"
+                      placeholder="••••••••"
+                      className={cn(
+                        'w-full rounded-lg border bg-cp-card px-4 py-2.5 pr-10 text-sm text-cp-text placeholder:text-cp-text-secondary/50 outline-none transition-all focus:ring-2 focus:ring-cp-crimson/40',
+                        errors.password
+                          ? 'border-cp-critical focus:ring-cp-critical/40'
+                          : 'border-cp-border focus:border-cp-crimson/50'
+                      )}
+                      {...register('password')}
+                    />
+                    <button
+                      type="button"
+                      tabIndex={-1}
+                      onClick={() => setShowPassword(!showPassword)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-cp-text-secondary hover:text-cp-text"
+                    >
+                      {showPassword ? (
+                        <EyeOff className="h-4 w-4" />
+                      ) : (
+                        <Eye className="h-4 w-4" />
+                      )}
+                    </button>
+                  </div>
+                  {errors.password && (
+                    <p className="mt-1.5 text-xs text-cp-critical">
+                      {errors.password.message}
+                    </p>
+                  )}
+                </div>
+
+                {/* Remember me + forgot */}
+                <div className="flex items-center justify-between">
+                  <label className="flex items-center gap-2 text-sm text-cp-text-secondary cursor-pointer">
+                    <input
+                      type="checkbox"
+                      className="h-4 w-4 rounded border-cp-border bg-cp-card text-cp-crimson accent-cp-crimson focus:ring-cp-crimson"
+                    />
+                    Remember me
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthError(null)
+                      setResetSuccessMessage(null)
+                      setIsForgotPassword(true)
+                    }}
+                    className="text-sm text-cp-crimson hover:text-cp-red transition-colors"
+                  >
+                    Forgot password?
+                  </button>
+                </div>
+
+                {/* Submit */}
                 <button
-                  type="button"
-                  tabIndex={-1}
-                  onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-cp-text-secondary hover:text-cp-text"
+                  type="submit"
+                  disabled={isLoading}
+                  className="flex w-full items-center justify-center gap-2 rounded-lg bg-cp-crimson py-2.5 text-sm font-semibold text-white shadow-lg shadow-cp-crimson/25 transition-all hover:bg-cp-red hover:shadow-xl hover:shadow-cp-crimson/30 disabled:opacity-60 disabled:cursor-not-allowed"
                 >
-                  {showPassword ? (
-                    <EyeOff className="h-4 w-4" />
+                  {isLoading ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      Signing in…
+                    </>
                   ) : (
-                    <Eye className="h-4 w-4" />
+                    'Sign in'
                   )}
                 </button>
-              </div>
-              {errors.password && (
-                <p className="mt-1.5 text-xs text-cp-critical">
-                  {errors.password.message}
-                </p>
-              )}
-            </div>
+              </form>
 
-            {/* Remember me + forgot */}
-            <div className="flex items-center justify-between">
-              <label className="flex items-center gap-2 text-sm text-cp-text-secondary cursor-pointer">
-                <input
-                  type="checkbox"
-                  className="h-4 w-4 rounded border-cp-border bg-cp-card text-cp-crimson accent-cp-crimson focus:ring-cp-crimson"
-                />
-                Remember me
-              </label>
-              <a
-                href="#"
-                className="text-sm text-cp-crimson hover:text-cp-red transition-colors"
-              >
-                Forgot password?
-              </a>
-            </div>
-
-            {/* Submit */}
-            <button
-              type="submit"
-              disabled={isLoading}
-              className="flex w-full items-center justify-center gap-2 rounded-lg bg-cp-crimson py-2.5 text-sm font-semibold text-white shadow-lg shadow-cp-crimson/25 transition-all hover:bg-cp-red hover:shadow-xl hover:shadow-cp-crimson/30 disabled:opacity-60 disabled:cursor-not-allowed"
-            >
-              {isLoading ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  Signing in…
-                </>
-              ) : (
-                'Sign in'
-              )}
-            </button>
-          </form>
-
-          {/* Register link */}
-          <p className="mt-6 text-center text-sm text-cp-text-secondary">
-            Don't have an account?{' '}
-            <Link
-              to="/register"
-              className="font-medium text-cp-crimson transition-colors hover:text-cp-red"
-            >
-              Sign up
-            </Link>
-          </p>
+              {/* Register link */}
+              <p className="mt-6 text-center text-sm text-cp-text-secondary">
+                Don't have an account?{' '}
+                <Link
+                  to="/register"
+                  className="font-medium text-cp-crimson transition-colors hover:text-cp-red"
+                >
+                  Sign up
+                </Link>
+              </p>
+            </>
+          )}
         </motion.div>
       </ShapeGridBackdrop>
     </div>

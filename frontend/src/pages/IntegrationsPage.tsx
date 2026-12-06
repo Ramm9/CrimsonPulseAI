@@ -1,5 +1,4 @@
 import { useState, useEffect, useCallback } from 'react'
-import { useNavigate } from 'react-router-dom'
 import {
   Plug,
   Copy,
@@ -8,10 +7,8 @@ import {
   Trash2,
   Plus,
   RefreshCw,
-  Terminal,
   ShieldCheck,
   CheckCircle2,
-  FileCode,
   Eye,
   EyeOff,
   AlertTriangle,
@@ -20,23 +17,19 @@ import {
 } from 'lucide-react'
 import { integrationService } from '@/services/integrationService'
 import { telemetryService, type LiveTrafficMeta } from '@/services/telemetryService'
-import { endpointService } from '@/services/endpointService'
 import { projectService } from '@/services/projectService'
 import { isDemoModeActive } from '@/services/api'
-import type { ApiKey, HttpMethod, TelemetryEvent } from '@/types'
-import { Tabs } from '@/components/shared/Tabs'
+import type { ApiKey, TelemetryEvent } from '@/types'
 import { Modal } from '@/components/shared/Modal'
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog'
 import { formatRelativeTime } from '@/utils/helpers'
 import { useAppStore } from '@/store/appStore'
 
 export function IntegrationsPage() {
-  const navigate = useNavigate()
   const { addToast, currentProject, currentEnvironment, projects, setProjects } = useAppStore()
   const isDemo = isDemoModeActive()
 
   const [apiKeys, setApiKeys] = useState<ApiKey[]>([])
-  const [activeTab, setActiveTab] = useState('python_sdk')
   const [copiedMap, setCopiedMap] = useState<Record<string, boolean>>({})
 
   // Live SDK telemetry verification state
@@ -52,12 +45,6 @@ export function IntegrationsPage() {
   const [newlyCreatedKey, setNewlyCreatedKey] = useState<string | null>(null)
   const [showNewKey, setShowNewKey] = useState(true)
   const [acknowledgedCopy, setAcknowledgedCopy] = useState(false)
-
-  // Manual route registration state
-  const [manualProjectId, setManualProjectId] = useState<string>('')
-  const [manualMethod, setManualMethod] = useState<HttpMethod>('GET')
-  const [manualPath, setManualPath] = useState('')
-  const [registeringEndpoint, setRegisteringEndpoint] = useState(false)
 
   // Revoke Key state
   const [keyToRevoke, setKeyToRevoke] = useState<ApiKey | null>(null)
@@ -93,8 +80,7 @@ export function IntegrationsPage() {
     const defaultProj =
       (currentProject && currentProject !== 'all' ? currentProject : projects[0]?.id) || ''
     if (defaultProj && !selectedKeyProjectId) setSelectedKeyProjectId(defaultProj)
-    if (defaultProj && !manualProjectId) setManualProjectId(defaultProj)
-  }, [currentProject, projects, selectedKeyProjectId, manualProjectId])
+  }, [currentProject, projects, selectedKeyProjectId])
 
   useEffect(() => {
     refreshTelemetryStatus()
@@ -193,51 +179,6 @@ export function IntegrationsPage() {
       })
     }
   }
-
-  const handleManualEndpointSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    const targetProj =
-      manualProjectId ||
-      (currentProject && currentProject !== 'all' ? currentProject : projects[0]?.id)
-    if (!targetProj) {
-      addToast({
-        type: 'error',
-        title: 'Project Required',
-        message: 'Select a target project before registering an endpoint.',
-      })
-      return
-    }
-    if (!manualPath.trim()) return
-
-    try {
-      setRegisteringEndpoint(true)
-      const created = await endpointService.createEndpoint({
-        projectId: targetProj,
-        method: manualMethod,
-        path: manualPath.trim(),
-      })
-      setManualPath('')
-      addToast({
-        type: 'success',
-        title: 'Endpoint Registered',
-        message: `${created.method} ${created.path} persisted to project endpoint registry.`,
-      })
-    } catch (err: any) {
-      addToast({
-        type: 'error',
-        title: 'Registration Failed',
-        message: err.response?.data?.message || err.message || 'Could not register endpoint.',
-      })
-    } finally {
-      setRegisteringEndpoint(false)
-    }
-  }
-
-  const tabs = [
-    { id: 'python_sdk', label: 'Python / Django SDK' },
-    { id: 'openapi_import', label: 'OpenAPI Specification' },
-    { id: 'manual_registration', label: 'Manual Discovery' },
-  ]
 
   const detectedEnv =
     projects.find((p) => p.id === currentProject || p.slug === currentProject)?.environment ||
@@ -373,12 +314,8 @@ python manage.py shell -c "from django.conf import settings; print('CrimsonPulse
         </div>
       </div>
 
-      {/* Tabs */}
-      <Tabs tabs={tabs} activeTab={activeTab} onChange={setActiveTab} />
-
-      {/* TAB 1: PYTHON / DJANGO SDK */}
-      {activeTab === 'python_sdk' && (
-        <div className="space-y-6">
+      {/* Python / Django SDK Setup Steps */}
+      <div className="space-y-6">
           {/* Step 1: Install */}
           <div className="rounded-xl border border-cp-border bg-cp-card p-5 space-y-3">
             <div className="flex items-center justify-between">
@@ -495,88 +432,6 @@ python manage.py shell -c "from django.conf import settings; print('CrimsonPulse
             </pre>
           </div>
         </div>
-      )}
-
-      {/* TAB 2: OPENAPI IMPORT */}
-      {activeTab === 'openapi_import' && (
-        <div className="rounded-xl border border-dashed border-cp-border bg-cp-card p-12 text-center">
-          <FileCode className="mx-auto h-12 w-12 text-cp-crimson" />
-          <h3 className="mt-4 text-base font-semibold text-cp-text">Import OpenAPI / Swagger Spec</h3>
-          <p className="mt-1 text-xs text-cp-text-secondary max-w-md mx-auto">
-            Upload your OpenAPI v3.0 JSON or YAML schema on the Projects page to import route baselines into your project.
-          </p>
-          <button
-            type="button"
-            onClick={() => navigate('/projects')}
-            className="mt-6 inline-flex items-center gap-2 rounded-lg bg-cp-crimson px-4 py-2 text-xs font-semibold text-white hover:bg-cp-red transition-colors"
-          >
-            Open Projects & Spec Importer
-          </button>
-        </div>
-      )}
-
-      {/* TAB 3: MANUAL REGISTRATION */}
-      {activeTab === 'manual_registration' && (
-        <form
-          onSubmit={handleManualEndpointSubmit}
-          className="rounded-xl border border-cp-border bg-cp-card p-6 space-y-4 max-w-xl"
-        >
-          <h3 className="text-base font-semibold text-cp-text">Manual Route Registration</h3>
-          <p className="text-xs text-cp-text-secondary">
-            Manually register internal endpoints directly into PostgreSQL before SDK traffic arrives.
-          </p>
-          <div className="space-y-3">
-            {projects.length > 0 && (
-              <div>
-                <label className="block text-xs font-medium text-cp-text-secondary mb-1">Target Project</label>
-                <select
-                  value={manualProjectId}
-                  onChange={(e) => setManualProjectId(e.target.value)}
-                  className="w-full rounded-lg border border-cp-border bg-cp-secondary px-3 py-2 text-xs text-cp-text"
-                >
-                  {projects.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name} ({p.environment})
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-            <div>
-              <label className="block text-xs font-medium text-cp-text-secondary mb-1">Method</label>
-              <select
-                value={manualMethod}
-                onChange={(e) => setManualMethod(e.target.value as HttpMethod)}
-                className="w-full rounded-lg border border-cp-border bg-cp-secondary px-3 py-2 text-xs text-cp-text"
-              >
-                <option value="GET">GET</option>
-                <option value="POST">POST</option>
-                <option value="PUT">PUT</option>
-                <option value="PATCH">PATCH</option>
-                <option value="DELETE">DELETE</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-cp-text-secondary mb-1">Endpoint Path</label>
-              <input
-                type="text"
-                value={manualPath}
-                onChange={(e) => setManualPath(e.target.value)}
-                placeholder="/api/v1/internal/healthz"
-                required
-                className="w-full rounded-lg border border-cp-border bg-cp-secondary px-3 py-2 text-xs font-mono text-cp-text"
-              />
-            </div>
-            <button
-              type="submit"
-              disabled={registeringEndpoint || !manualPath.trim()}
-              className="rounded-lg bg-cp-crimson px-4 py-2 text-xs font-semibold text-white hover:bg-cp-red disabled:opacity-50"
-            >
-              {registeringEndpoint ? 'Registering...' : 'Add Endpoint'}
-            </button>
-          </div>
-        </form>
-      )}
 
       {/* API Keys Management Section */}
       <div className="rounded-xl border border-cp-border bg-cp-card p-5 space-y-4">

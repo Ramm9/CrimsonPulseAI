@@ -49,7 +49,6 @@ urlpatterns = [
     path('api/v1/endpoints/', include('apps.endpoints.urls')),
     path('api/v1/anomalies/', include('apps.anomalies.urls')),
     path('api/v1/incidents/', include('apps.incidents.urls')),
-    path('api/v1/contracts/', include('apps.contracts.urls')),
     path('api/v1/ai/', include('apps.ai_assistant.urls')),
     path('api/v1/metrics/', include('apps.metrics.urls')),
     path('api/v1/dashboard/', DashboardOverviewView.as_view(), name='global-dashboard-overview'),

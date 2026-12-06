@@ -8,7 +8,6 @@ from apps.endpoints.models import Endpoint
 from apps.telemetry.models import TelemetryEvent
 from apps.anomalies.models import Anomaly
 from apps.incidents.models import Incident, IncidentComment, IncidentTimelineEvent
-from apps.contracts.models import APIContract, ContractViolation
 from apps.ai_assistant.models import (
     Investigation,
     InvestigationMessage,
@@ -274,33 +273,7 @@ class Command(BaseCommand):
             },
         )
 
-        # 8. Create Contract Spec & Violations
-        spec, _ = APIContract.objects.get_or_create(
-            id='spec_nexus_core',
-            defaults={
-                'project': nexus_proj,
-                'name': 'Nexus Core OpenAPI Spec',
-                'version': '1.4.0',
-                'endpoint_count': 18,
-                'status': 'violations_found',
-            },
-        )
-
-        ContractViolation.objects.get_or_create(
-            spec=spec,
-            endpoint='/api/v1/orders/',
-            method='POST',
-            type='status_code_mismatch',
-            defaults={
-                'field': 'status_code',
-                'expected': '201 Created / 400 Bad Request',
-                'observed': '500 Internal Server Error (64 occurrences)',
-                'severity': 'error',
-                'detected_at': now - timedelta(hours=2),
-            },
-        )
-
-        # 9. Create AI Investigation
+        # 8. Create AI Investigation
         inv, _ = Investigation.objects.get_or_create(
             incident=incident,
             defaults={

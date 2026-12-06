@@ -1,3 +1,4 @@
+import re
 from rest_framework import serializers
 from django.contrib.auth import authenticate
 from django.contrib.auth.password_validation import validate_password
@@ -69,4 +70,41 @@ class ChangePasswordSerializer(serializers.Serializer):
     def validate_new_password(self, value):
         validate_password(value)
         return value
+
+
+class ForgotPasswordRequestSerializer(serializers.Serializer):
+    email = serializers.EmailField(required=True)
+
+    def validate_email(self, value: str) -> str:
+        return value.strip().lower()
+
+
+class ForgotPasswordVerifyOTPSerializer(serializers.Serializer):
+    email = serializers.EmailField(required=True)
+    otp = serializers.CharField(required=True, trim_whitespace=True)
+
+    def validate_email(self, value: str) -> str:
+        return value.strip().lower()
+
+    def validate_otp(self, value: str) -> str:
+        cleaned = (value or '').strip()
+        if not re.fullmatch(r'\d{6}', cleaned):
+            raise serializers.ValidationError('Enter a valid 6-digit verification code.')
+        return cleaned
+
+
+class ForgotPasswordResetSerializer(serializers.Serializer):
+    email = serializers.EmailField(required=True)
+    reset_token = serializers.CharField(required=True, write_only=True)
+    new_password = serializers.CharField(required=True, write_only=True, min_length=8)
+    confirm_password = serializers.CharField(required=True, write_only=True, min_length=8)
+
+    def validate_email(self, value: str) -> str:
+        return value.strip().lower()
+
+    def validate(self, attrs):
+        if attrs.get('new_password') != attrs.get('confirm_password'):
+            raise serializers.ValidationError({'confirm_password': ['Passwords do not match.']})
+        return attrs
+
 

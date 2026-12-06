@@ -6,6 +6,9 @@ from apps.accounts.views import (
     CurrentUserView,
     ChangePasswordView,
     LogoutView,
+    ForgotPasswordRequestOTPView,
+    ForgotPasswordVerifyOTPView,
+    ForgotPasswordResetPasswordView,
 )
 
 app_name = 'accounts'
@@ -17,4 +20,8 @@ urlpatterns = [
     path('refresh/', TokenRefreshView.as_view(), name='token_refresh'),
     path('me/', CurrentUserView.as_view(), name='current_user'),
     path('change-password/', ChangePasswordView.as_view(), name='change_password'),
+    path('forgot-password/request-otp/', ForgotPasswordRequestOTPView.as_view(), name='forgot_password_request_otp'),
+    path('forgot-password/verify-otp/', ForgotPasswordVerifyOTPView.as_view(), name='forgot_password_verify_otp'),
+    path('forgot-password/reset-password/', ForgotPasswordResetPasswordView.as_view(), name='forgot_password_reset_password'),
 ]
+

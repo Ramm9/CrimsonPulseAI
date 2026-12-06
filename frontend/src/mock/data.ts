@@ -8,8 +8,6 @@ import type {
   MetricWindow,
   Anomaly,
   Incident,
-  ContractSpec,
-  ContractViolation,
   AIInvestigation,
   Notification,
   ApiKey,
@@ -847,103 +845,6 @@ export const incidents: Incident[] = [
         timestamp: subHours(now, 12).toISOString(),
       },
     ],
-  },
-]
-
-// ─── Contract Specs ─────────────────────────────────────────────────────────
-
-export const contractSpecs: ContractSpec[] = [
-  {
-    id: 'spec_01',
-    projectId: 'proj_01',
-    name: 'Nexus Commerce API — OpenAPI 3.1',
-    version: '2.1.0',
-    uploadedAt: subDays(now, 14).toISOString(),
-    endpointCount: 6,
-    status: 'violations_found',
-  },
-  {
-    id: 'spec_02',
-    projectId: 'proj_02',
-    name: 'Pulse Auth Service — OpenAPI 3.0',
-    version: '1.4.0',
-    uploadedAt: subDays(now, 30).toISOString(),
-    endpointCount: 3,
-    status: 'valid',
-  },
-  {
-    id: 'spec_03',
-    projectId: 'proj_03',
-    name: 'DataStream Pipeline — AsyncAPI 2.6',
-    version: '1.0.2',
-    uploadedAt: subDays(now, 7).toISOString(),
-    endpointCount: 2,
-    status: 'valid',
-  },
-]
-
-// ─── Contract Violations ────────────────────────────────────────────────────
-
-export const contractViolations: ContractViolation[] = [
-  {
-    id: 'cv_01',
-    specId: 'spec_01',
-    endpoint: '/api/users/{id}/',
-    method: 'GET',
-    type: 'missing_field',
-    field: 'email',
-    expected: '{ id: 101, name: "John", email: "john@example.com" }',
-    observed: '{ id: "101", full_name: "John" }',
-    severity: 'error',
-    detectedAt: subDays(now, 1).toISOString(),
-  },
-  {
-    id: 'cv_02',
-    specId: 'spec_01',
-    endpoint: '/api/users/{id}/',
-    method: 'GET',
-    type: 'type_mismatch',
-    field: 'id',
-    expected: 'number (101)',
-    observed: 'string ("101")',
-    severity: 'error',
-    detectedAt: subDays(now, 1).toISOString(),
-  },
-  {
-    id: 'cv_03',
-    specId: 'spec_01',
-    endpoint: '/api/users/{id}/',
-    method: 'GET',
-    type: 'unexpected_field',
-    field: 'full_name',
-    expected: 'name (string)',
-    observed: 'full_name (string) — field "name" renamed to "full_name" without spec update',
-    severity: 'warning',
-    detectedAt: subDays(now, 1).toISOString(),
-  },
-  {
-    id: 'cv_04',
-    specId: 'spec_01',
-    endpoint: '/api/products/',
-    method: 'GET',
-    type: 'breaking_change',
-    field: 'stock_count',
-    expected: 'integer',
-    observed: 'string — serialization changed from number to formatted string ("1,240 units")',
-    severity: 'error',
-    detectedAt: subDays(now, 2).toISOString(),
-  },
-  {
-    id: 'cv_05',
-    specId: 'spec_01',
-    endpoint: '/api/products/',
-    method: 'GET',
-    type: 'unexpected_field',
-    field: 'warehouse_id',
-    expected: 'not defined in spec',
-    observed: 'string ("wh_us_east_01") — added in warehouse integration, spec not updated',
-    severity: 'warning',
-    detectedAt: subDays(now, 2).toISOString(),
   },
 ]
 

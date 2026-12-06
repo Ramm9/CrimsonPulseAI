@@ -29,9 +29,13 @@ describe('Isolated API Contract Validation Module Removal', () => {
     assert.equal(readFrontendFile('src/pages/ProjectsPage.tsx').includes("'/contracts'"), false)
     assert.equal(readFrontendFile('src/pages/ProjectDetailsPage.tsx').includes("'/contracts'"), false)
     assert.equal(readFrontendFile('src/pages/IntegrationsPage.tsx').includes('Contract Validation page'), false)
+    assert.equal(readFrontendFile('src/pages/IntegrationsPage.tsx').includes('openapi_import'), false)
+    assert.equal(readFrontendFile('src/pages/IntegrationsPage.tsx').includes('OpenAPI Specification'), false)
+    assert.equal(readFrontendFile('src/pages/IntegrationsPage.tsx').includes('Import OpenAPI'), false)
+    assert.equal(readFrontendFile('src/pages/RegisterPage.tsx').includes('Contract drift'), false)
   })
 
-  it('preserves all 9 remaining active modules and shared contract dependencies', () => {
+  it('preserves all 9 remaining active modules and removes obsolete contract services and types', () => {
     const requiredRoutes = [
       '/dashboard',
       '/projects',
@@ -54,9 +58,13 @@ describe('Isolated API Contract Validation Module Removal', () => {
       assert.equal(mobileNav.includes(`'${route}'`), true, `MobileNavigation missing ${route}`)
     }
 
-    assert.equal(existsSync(path.join(frontendRoot, 'src/services/contractService.ts')), true)
-    assert.equal(readFrontendFile('src/pages/ProjectsPage.tsx').includes('contractService.uploadSpec'), false)
-    assert.equal(readFrontendFile('src/pages/EndpointDetailsPage.tsx').includes('contractService.getViolations'), false)
+    assert.equal(existsSync(path.join(frontendRoot, 'src/services/contractService.ts')), false)
+    assert.equal(readFrontendFile('src/types/index.ts').includes('ContractSpec'), false)
+    assert.equal(readFrontendFile('src/types/index.ts').includes('ContractViolation'), false)
+    assert.equal(readFrontendFile('src/mock/data.ts').includes('contractSpecs'), false)
+    assert.equal(readFrontendFile('src/mock/data.ts').includes('contractViolations'), false)
+    assert.equal(readFrontendFile('src/pages/ProjectsPage.tsx').includes('contractService'), false)
+    assert.equal(readFrontendFile('src/pages/EndpointDetailsPage.tsx').includes('contractService'), false)
     assert.equal(readFrontendFile('src/pages/EndpointDetailsPage.tsx').includes('Contract Violations'), false)
   })
 })

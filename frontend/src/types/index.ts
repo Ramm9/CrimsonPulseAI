@@ -387,29 +387,6 @@ export interface DeploymentInfo {
   changelog: string
 }
 
-export interface ContractSpec {
-  id: string
-  projectId: string
-  name: string
-  version: string
-  uploadedAt: string
-  endpointCount: number
-  status: 'valid' | 'violations_found' | 'pending'
-}
-
-export interface ContractViolation {
-  id: string
-  specId: string
-  endpoint: string
-  method: HttpMethod
-  type: 'missing_field' | 'unexpected_field' | 'type_mismatch' | 'status_code_mismatch' | 'breaking_change'
-  field: string
-  expected: string
-  observed: string
-  severity: 'error' | 'warning'
-  detectedAt: string
-}
-
 export interface AIHypothesis {
   id: string
   title: string
@@ -511,7 +488,7 @@ export interface DebugChecklistItem {
 
 export interface Notification {
   id: string
-  type: 'incident' | 'anomaly' | 'deployment' | 'contract' | 'system'
+  type: 'incident' | 'anomaly' | 'deployment' | 'system'
   title: string
   message: string
   read: boolean

@@ -9,7 +9,6 @@ from apps.organizations.models import Organization, OrganizationMembership
 from apps.projects.models import Project, ProjectAPIKey
 from apps.endpoints.models import Endpoint
 from apps.telemetry.models import TelemetryEvent
-from apps.contracts.models import APIContract
 
 @pytest.fixture
 def org_and_user(db):
@@ -278,86 +277,7 @@ class TestProjectsPageAcceptance:
         assert len(res_search_url.data) == 1
         assert res_search_url.data[0]['id'] == proj_dev.id
 
-    # 7. OpenAPI Spec Import
-    def test_openapi_spec_import_json_and_yaml(self, api_client, org_and_user):
-        org, user = org_and_user
-        api_client.force_authenticate(user=user)
-
-        proj = Project.objects.create(organization=org, name='Contract Test API', base_url='https://contract.io')
-
-        # 7a. OpenAPI 3.0 JSON
-        spec_json = json.dumps({
-            "openapi": "3.0.0",
-            "info": {"title": "Contract Spec", "version": "1.0.0"},
-            "paths": {
-                "/api/v1/users/": {
-                    "get": {"summary": "Get users", "responses": {"200": {"description": "OK"}}},
-                    "post": {"summary": "Create user", "responses": {"201": {"description": "Created"}}},
-                },
-                "/api/v1/orders/": {
-                    "get": {"summary": "Get orders", "responses": {"200": {"description": "OK"}}},
-                }
-            }
-        })
-        res_json = api_client.post('/api/v1/contracts/specs/', data={
-            'projectId': proj.id,
-            'name': 'E-Commerce Spec JSON',
-            'version': '1.0.0',
-            'content': spec_json,
-        }, format='json')
-        assert res_json.status_code == status.HTTP_201_CREATED
-        assert res_json.data['operationsParsed'] == 3
-        assert res_json.data['endpointsRegistered'] == 3
-
-        # Verify endpoints were registered in cp_endpoints with request_count = 0 and health = 'unknown'
-        endpoints = Endpoint.objects.filter(project=proj)
-        assert endpoints.count() == 3
-        for ep in endpoints:
-            assert ep.request_count == 0
-            assert ep.health == 'unknown'
-
-        # 7b. OpenAPI 3.0 YAML
-        spec_yaml = """
-openapi: 3.0.0
-info:
-  title: Analytics API
-  version: 2.1.0
-paths:
-  /api/v1/metrics/:
-    get:
-      summary: Retrieve metrics
-      responses:
-        '200':
-          description: OK
-"""
-        res_yaml = api_client.post('/api/v1/contracts/specs/', data={
-            'projectId': proj.id,
-            'name': 'Analytics Spec YAML',
-            'version': '2.1.0',
-            'content': spec_yaml,
-        }, format='json')
-        assert res_yaml.status_code == status.HTTP_201_CREATED
-        assert res_yaml.data['endpointsRegistered'] == 1
-
-        # 7c. Invalid Spec Syntax rejected
-        res_invalid_syntax = api_client.post('/api/v1/contracts/specs/', data={
-            'projectId': proj.id,
-            'name': 'Broken JSON',
-            'version': '1.0.0',
-            'content': '{ invalid json without quotes: ',
-        }, format='json')
-        assert res_invalid_syntax.status_code == status.HTTP_400_BAD_REQUEST
-
-        # 7d. Missing paths dictionary rejected
-        res_no_paths = api_client.post('/api/v1/contracts/specs/', data={
-            'projectId': proj.id,
-            'name': 'Spec Without Paths',
-            'version': '1.0.0',
-            'content': json.dumps({"openapi": "3.0.0", "info": {"title": "No paths", "version": "1.0"}}),
-        }, format='json')
-        assert res_no_paths.status_code == status.HTTP_400_BAD_REQUEST
-
-    # 8. API Key Lifecycle & Security
+    # 7. API Key Lifecycle & Security
     def test_api_key_lifecycle_and_rotation(self, api_client, org_and_user):
         org, user = org_and_user
         api_client.force_authenticate(user=user)

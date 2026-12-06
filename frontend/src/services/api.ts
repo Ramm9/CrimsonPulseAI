@@ -22,7 +22,13 @@ export function isDemoModeActive(): boolean {
   return import.meta.env.VITE_DATA_MODE === 'demo'
 }
 
-const PUBLIC_AUTH_ROUTES = ['/auth/login', '/auth/register', '/auth/refresh', '/health']
+const PUBLIC_AUTH_ROUTES = [
+  '/auth/login',
+  '/auth/register',
+  '/auth/refresh',
+  '/auth/forgot-password',
+  '/health',
+]
 
 export function isPublicAuthRoute(url?: string): boolean {
   const reqUrl = String(url || '')

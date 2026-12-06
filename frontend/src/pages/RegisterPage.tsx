@@ -64,7 +64,7 @@ function BrandedPanel() {
           {[
             { value: 'Async', label: 'Telemetry dispatch' },
             { value: 'Zero-Secret', label: 'Client scrubbing' },
-            { value: 'OpenAPI', label: 'Contract drift' },
+            { value: 'AI RCA', label: 'Incident investigation' },
           ].map((s) => (
             <div key={s.label}>
               <p className="text-sm font-bold font-mono text-cp-text">{s.value}</p>

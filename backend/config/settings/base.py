@@ -52,7 +52,6 @@ INSTALLED_APPS = [
     'apps.metrics.apps.MetricsConfig',
     'apps.anomalies.apps.AnomaliesConfig',
     'apps.incidents.apps.IncidentsConfig',
-    'apps.contracts.apps.ContractsConfig',
     'apps.integrations.apps.IntegrationsConfig',
     'apps.notifications.apps.NotificationsConfig',
     'apps.ai_assistant.apps.AiAssistantConfig',
@@ -276,4 +275,46 @@ RAG_CHUNK_SIZE = int(os.environ.get('RAG_CHUNK_SIZE', '1400'))
 RAG_CHUNK_OVERLAP = int(os.environ.get('RAG_CHUNK_OVERLAP', '200'))
 RAG_MIN_SIMILARITY = float(os.environ.get('RAG_MIN_SIMILARITY', '0.20'))
 RAG_PROJECT_REPO_PATHS = _parse_repo_paths_map(os.environ.get('RAG_PROJECT_REPO_PATHS', ''))
+
+# Email / Gmail SMTP Configuration (credentials read strictly from environment / .env)
+EMAIL_BACKEND = os.environ.get('EMAIL_BACKEND', 'django.core.mail.backends.smtp.EmailBackend').strip()
+EMAIL_HOST = os.environ.get('EMAIL_HOST', 'smtp.gmail.com').strip()
+EMAIL_PORT = int(os.environ.get('EMAIL_PORT', '587'))
+EMAIL_USE_SSL = os.environ.get('EMAIL_USE_SSL', 'False').lower() in ('true', '1', 't', 'yes')
+EMAIL_USE_TLS = (
+    False
+    if EMAIL_USE_SSL
+    else os.environ.get('EMAIL_USE_TLS', 'True').lower() in ('true', '1', 't', 'yes')
+)
+EMAIL_TIMEOUT = int(os.environ.get('EMAIL_TIMEOUT', '10'))
+EMAIL_HOST_USER = os.environ.get('EMAIL_HOST_USER', '').strip()
+EMAIL_HOST_PASSWORD = os.environ.get('EMAIL_HOST_PASSWORD', '').strip()
+DEFAULT_FROM_EMAIL = (
+    os.environ.get('DEFAULT_FROM_EMAIL', '').strip()
+    or EMAIL_HOST_USER
+    or 'CrimsonPulse AI <noreply@crimsonpulse.local>'
+)
+
+# Password Reset OTP Security Configuration (clamped within 5-10 minute expiry window)
+PASSWORD_RESET_OTP_EXPIRY_MINUTES = max(
+    5,
+    min(10, int(os.environ.get('PASSWORD_RESET_OTP_EXPIRY_MINUTES', '10'))),
+)
+PASSWORD_RESET_OTP_COOLDOWN_SECONDS = max(
+    10,
+    int(os.environ.get('PASSWORD_RESET_OTP_COOLDOWN_SECONDS', '60')),
+)
+PASSWORD_RESET_OTP_MAX_ATTEMPTS = max(
+    1,
+    int(os.environ.get('PASSWORD_RESET_OTP_MAX_ATTEMPTS', '5')),
+)
+PASSWORD_RESET_OTP_MAX_REQUESTS_PER_HOUR = max(
+    1,
+    int(os.environ.get('PASSWORD_RESET_OTP_MAX_REQUESTS_PER_HOUR', '5')),
+)
+PASSWORD_RESET_TOKEN_EXPIRY_MINUTES = max(
+    5,
+    min(15, int(os.environ.get('PASSWORD_RESET_TOKEN_EXPIRY_MINUTES', '10'))),
+)
+
 

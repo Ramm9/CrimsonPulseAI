@@ -97,7 +97,6 @@ class Test1_CleanDatabaseEnvironment:
             'cp_anomalies',
             'cp_incidents',
             'cp_incident_timeline_events',
-            'cp_contracts',
         ]
         for tbl in expected_tables:
             assert tbl in table_names, f"Expected table {tbl} was not found in database"

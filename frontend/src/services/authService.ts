@@ -39,6 +39,11 @@ function extractAuthErrorMessage(err: any, fallback: string): string {
   const data = err?.response?.data
   if (typeof data?.message === 'string' && data.message.trim()) return data.message
   if (typeof data?.detail === 'string' && data.detail.trim()) return data.detail
+  if (data?.detail && typeof data.detail === 'object') {
+    const firstVal = Object.values(data.detail)[0]
+    if (Array.isArray(firstVal) && typeof firstVal[0] === 'string') return firstVal[0]
+    if (typeof firstVal === 'string') return firstVal
+  }
   if (typeof data === 'string' && data.trim()) return data
   return fallback
 }
@@ -242,6 +247,86 @@ export function isAuthenticated(): boolean {
   return !!localStorage.getItem(AUTH_TOKEN_KEY)
 }
 
+export interface RequestPasswordResetOtpResult {
+  message: string
+  cooldownSeconds: number
+  expiresInMinutes: number
+}
+
+export interface VerifyPasswordResetOtpResult {
+  verified: boolean
+  resetToken: string
+  message: string
+}
+
+export async function requestPasswordResetOtp(email: string): Promise<RequestPasswordResetOtpResult> {
+  if (isDemoModeActive()) {
+    throw new Error('Password reset via email OTP is unavailable in demo mode.')
+  }
+  try {
+    const res = await apiClient.post<RequestPasswordResetOtpResult>('/auth/forgot-password/request-otp/', {
+      email: email.trim().toLowerCase(),
+    })
+    return {
+      message: res.data?.message || 'If an account exists for this email address, a 6-digit verification code has been sent.',
+      cooldownSeconds: Number(res.data?.cooldownSeconds ?? 60),
+      expiresInMinutes: Number(res.data?.expiresInMinutes ?? 10),
+    }
+  } catch (err: any) {
+    throw new Error(extractAuthErrorMessage(err, 'Unable to send verification code. Please try again.'))
+  }
+}
+
+export async function verifyPasswordResetOtp(
+  email: string,
+  otp: string,
+): Promise<VerifyPasswordResetOtpResult> {
+  if (isDemoModeActive()) {
+    throw new Error('Password reset via email OTP is unavailable in demo mode.')
+  }
+  try {
+    const res = await apiClient.post<any>('/auth/forgot-password/verify-otp/', {
+      email: email.trim().toLowerCase(),
+      otp: otp.trim(),
+    })
+    const resetToken = res.data?.reset_token || res.data?.resetToken || ''
+    if (!res.data?.verified || !resetToken) {
+      throw new Error('Invalid or expired verification code.')
+    }
+    return {
+      verified: true,
+      resetToken,
+      message: res.data?.message || 'Verification code confirmed.',
+    }
+  } catch (err: any) {
+    throw new Error(extractAuthErrorMessage(err, 'Invalid or expired verification code.'))
+  }
+}
+
+export async function resetPasswordWithOtp(params: {
+  email: string
+  resetToken: string
+  newPassword: string
+  confirmPassword: string
+}): Promise<{ message: string }> {
+  if (isDemoModeActive()) {
+    throw new Error('Password reset via email OTP is unavailable in demo mode.')
+  }
+  try {
+    const res = await apiClient.post<{ message?: string }>('/auth/forgot-password/reset-password/', {
+      email: params.email.trim().toLowerCase(),
+      reset_token: params.resetToken,
+      new_password: params.newPassword,
+      confirm_password: params.confirmPassword,
+    })
+    return {
+      message: res.data?.message || 'Password reset successfully.',
+    }
+  } catch (err: any) {
+    throw new Error(extractAuthErrorMessage(err, 'Unable to reset password. Please check your input and try again.'))
+  }
+}
+
 export const authService = {
   login,
   register,
@@ -249,6 +334,9 @@ export const authService = {
   getCurrentUser,
   updateCurrentUser,
   changePassword,
+  requestPasswordResetOtp,
+  verifyPasswordResetOtp,
+  resetPasswordWithOtp,
   isAuthenticated,
 }
 

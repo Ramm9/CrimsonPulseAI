@@ -8,7 +8,6 @@ from apps.endpoints.models import Endpoint
 from apps.telemetry.models import TelemetryEvent
 from apps.anomalies.models import Anomaly
 from apps.incidents.models import Incident
-from apps.contracts.models import APIContract
 from common.utils import generate_api_key, hash_api_key
 
 @pytest.fixture
@@ -128,20 +127,6 @@ def multi_project_setup(db):
         last_occurred=timezone.now(),
     )
 
-    # Contract specs
-    APIContract.objects.create(
-        project=project_alpha,
-        name='Payments API Spec',
-        version='v1.0.0',
-        raw_content='openapi: 3.0.0\ninfo:\n  title: Alpha Payments\n  version: 1.0.0\npaths: {}',
-    )
-    APIContract.objects.create(
-        project=project_beta,
-        name='Inventory API Spec',
-        version='v2.0.0',
-        raw_content='openapi: 3.0.0\ninfo:\n  title: Beta Inventory\n  version: 2.0.0\npaths: {}',
-    )
-
     return user, project_alpha, project_beta, ep_alpha, ep_beta, inc_alpha, inc_beta
 
 @pytest.mark.django_db
@@ -227,17 +212,3 @@ class TestStage2ProjectContextConsistency:
         assert res_beta.status_code == status.HTTP_200_OK
         assert len(res_beta.json()) == 1
         assert res_beta.json()[0]['id'] == inc_beta.id
-
-    def test_contracts_filtering_by_project(self, api_client, multi_project_setup):
-        user, alpha, beta, _, _, _, _ = multi_project_setup
-        api_client.force_authenticate(user=user)
-
-        res_alpha = api_client.get(f'/api/v1/contracts/specs/?projectId={alpha.id}')
-        assert res_alpha.status_code == status.HTTP_200_OK
-        assert len(res_alpha.json()) == 1
-        assert res_alpha.json()[0]['name'] == 'Payments API Spec'
-
-        res_beta = api_client.get(f'/api/v1/contracts/specs/?projectId={beta.id}')
-        assert res_beta.status_code == status.HTTP_200_OK
-        assert len(res_beta.json()) == 1
-        assert res_beta.json()[0]['name'] == 'Inventory API Spec'
