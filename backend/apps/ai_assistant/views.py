@@ -141,4 +141,3 @@ class SuggestedQuestionsView(APIView):
             incident = qs.order_by('-last_occurred').first()
 
         return Response(build_suggested_questions_for_incident(incident), status=status.HTTP_200_OK)
-

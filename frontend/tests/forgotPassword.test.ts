@@ -35,11 +35,12 @@ describe('Forgot Password with Email OTP Frontend Integration', () => {
     assert.equal(loginPage.includes('Forgot password?'), true)
   })
 
-  it('implements 3-step email -> 6-digit OTP -> new/confirm password UI with cooldown and zero localStorage persistence of OTP/resetToken', () => {
+  it('implements 3-step email -> 6-digit OTP -> new/confirm password UI with cooldown, stays on email step when unknown, and avoids localStorage OTP persistence', () => {
     const forgotForm = readSrc('components/auth/ForgotPasswordForm.tsx')
     assert.equal(forgotForm.includes("useState<ForgotStep>('email')"), true)
     assert.equal(forgotForm.includes("setStep('otp')"), true)
     assert.equal(forgotForm.includes("setStep('reset')"), true)
+    assert.equal(forgotForm.includes('setErrorMsg(err?.message'), true)
     assert.equal(forgotForm.includes('maxLength={6}'), true)
     assert.equal(forgotForm.includes('New Password'), true)
     assert.equal(forgotForm.includes('Confirm Password'), true)

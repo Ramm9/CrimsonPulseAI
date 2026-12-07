@@ -268,7 +268,7 @@ export async function requestPasswordResetOtp(email: string): Promise<RequestPas
       email: email.trim().toLowerCase(),
     })
     return {
-      message: res.data?.message || 'If an account exists for this email address, a 6-digit verification code has been sent.',
+      message: res.data?.message || 'A 6-digit verification code has been sent to your email address.',
       cooldownSeconds: Number(res.data?.cooldownSeconds ?? 60),
       expiresInMinutes: Number(res.data?.expiresInMinutes ?? 10),
     }

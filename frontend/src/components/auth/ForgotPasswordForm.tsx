@@ -248,7 +248,10 @@ export function ForgotPasswordForm({
                 autoFocus
                 required
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                onChange={(e) => {
+                  setEmail(e.target.value)
+                  if (errorMsg) setErrorMsg(null)
+                }}
                 placeholder="you@company.com"
                 className="w-full rounded-lg border border-cp-border bg-cp-card py-2.5 pl-10 pr-4 text-sm text-cp-text placeholder:text-cp-text-secondary/50 outline-none transition-all focus:border-cp-crimson/50 focus:ring-2 focus:ring-cp-crimson/40"
               />

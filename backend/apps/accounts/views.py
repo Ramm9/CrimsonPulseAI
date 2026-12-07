@@ -182,14 +182,15 @@ class LogoutView(APIView):
 
 
 class ForgotPasswordRequestOTPView(APIView):
-    """Request a 6-digit email OTP for password recovery without exposing email existence."""
+    """Verify registered email exists in the database and dispatch a 6-digit OTP."""
     authentication_classes = [PublicBearerAuthentication]
     permission_classes = [permissions.AllowAny]
 
     @extend_schema(
         request=ForgotPasswordRequestSerializer,
         responses={
-            200: OpenApiResponse(description="Generic confirmation returned without leaking email existence."),
+            200: OpenApiResponse(description="Verification code sent to registered email address."),
+            404: OpenApiResponse(description="Email address does not exist in database."),
             429: OpenApiResponse(description="Resend cooldown or hourly limit exceeded."),
         },
     )

@@ -4,13 +4,15 @@ import hmac
 import logging
 import math
 import secrets
+import smtplib
+import time
 from django.apps import apps
 from django.conf import settings
 from django.contrib.auth.hashers import check_password, make_password
 from django.contrib.auth.password_validation import validate_password
 from django.core.cache import cache
 from django.core.exceptions import ValidationError as DjangoValidationError
-from django.core.mail import send_mail
+from django.core.mail import get_connection, send_mail
 from django.db import DatabaseError, transaction
 from django.utils import timezone
 from django.utils.html import escape
@@ -20,6 +22,7 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from apps.accounts.models import PasswordResetOTP, User
 from apps.organizations.models import Organization, OrganizationMembership
 from common.constants import ROLE_OWNER
+from common.exceptions import NotFoundError
 
 logger = logging.getLogger(__name__)
 
@@ -143,39 +146,7 @@ def _ensure_smtp_configured() -> None:
             )
 
 
-def _enforce_unknown_email_request_limits(email_digest: str, now_ts: float, cooldown: int, max_per_hour: int) -> None:
-    cache_key = f'cp:pwd_reset:req:{email_digest}'
-    window_start = now_ts - 3600.0
-    timestamps = [ts for ts in (cache.get(cache_key) or []) if isinstance(ts, (int, float)) and ts >= window_start]
-    if timestamps:
-        elapsed = now_ts - max(timestamps)
-        if 0 <= elapsed < cooldown:
-            wait_seconds = max(1, int(math.ceil(cooldown - elapsed)))
-            raise PasswordResetRateLimitError(
-                f'Please wait {wait_seconds} seconds before requesting another verification code.'
-            )
-        if len(timestamps) >= max_per_hour:
-            raise PasswordResetRateLimitError(
-                'Too many verification code requests. Please try again later.'
-            )
-    timestamps.append(now_ts)
-    cache.set(cache_key, timestamps, timeout=3600)
-
-
-def _record_unknown_email_failed_attempt(email_digest: str, now_ts: float, max_attempts: int) -> None:
-    cache_key = f'cp:pwd_reset:verify:{email_digest}'
-    window_start = now_ts - 3600.0
-    attempts = [ts for ts in (cache.get(cache_key) or []) if isinstance(ts, (int, float)) and ts >= window_start]
-    attempts.append(now_ts)
-    cache.set(cache_key, attempts, timeout=3600)
-    if len(attempts) >= max_attempts:
-        raise PasswordResetRateLimitError(
-            'Maximum verification attempts exceeded. Please request a new verification code.'
-        )
-
-
 def _clear_email_rate_caches(email_digest: str) -> None:
-    cache.delete(f'cp:pwd_reset:req:{email_digest}')
     cache.delete(f'cp:pwd_reset:verify:{email_digest}')
 
 
@@ -213,18 +184,102 @@ def _send_password_reset_otp_email(*, recipient_email: str, recipient_name: str,
         f"</div>"
     )
 
-    sent_count = send_mail(
-        subject=subject,
-        message=text_body,
-        from_email=from_email,
-        recipient_list=[recipient_email],
-        fail_silently=False,
-        html_message=html_body,
-    )
-    if sent_count < 1:
-        raise PasswordResetEmailDeliveryError(
-            'Unable to send verification email at this time. Please try again later.'
+    recipient = (recipient_email or '').strip()
+    backend_name = str(getattr(settings, 'EMAIL_BACKEND', '') or '').lower()
+    if 'smtp' not in backend_name:
+        sent_count = send_mail(
+            subject=subject,
+            message=text_body,
+            from_email=from_email,
+            recipient_list=[recipient],
+            fail_silently=False,
+            html_message=html_body,
         )
+        if sent_count < 1:
+            raise PasswordResetEmailDeliveryError(
+                'Unable to send verification email at this time. Please try again later.'
+            )
+        return
+
+    primary_host = str(getattr(settings, 'EMAIL_HOST', 'smtp.gmail.com') or 'smtp.gmail.com').strip()
+    primary_port = int(getattr(settings, 'EMAIL_PORT', 587) or 587)
+    primary_ssl = bool(getattr(settings, 'EMAIL_USE_SSL', False))
+    primary_tls = False if primary_ssl else bool(getattr(settings, 'EMAIL_USE_TLS', True))
+    timeout_val = float(getattr(settings, 'EMAIL_TIMEOUT', 10) or 10)
+
+    is_gmail_host = primary_host.lower() in ('smtp.gmail.com', 'smtp.googlemail.com')
+    if is_gmail_host:
+        alt_cfg = (
+            {'port': 587, 'use_ssl': False, 'use_tls': True}
+            if (primary_port == 465 or primary_ssl)
+            else {'port': 465, 'use_ssl': True, 'use_tls': False}
+        )
+        primary_cfg = {'port': primary_port, 'use_ssl': primary_ssl, 'use_tls': primary_tls}
+        attempt_plan = [None, alt_cfg, primary_cfg, alt_cfg, primary_cfg]
+    else:
+        primary_cfg = {'port': primary_port, 'use_ssl': primary_ssl, 'use_tls': primary_tls}
+        attempt_plan = [None, primary_cfg, primary_cfg]
+
+    transient_errors = (
+        ConnectionError,
+        TimeoutError,
+        OSError,
+        smtplib.SMTPConnectError,
+        smtplib.SMTPServerDisconnected,
+        smtplib.SMTPHeloError,
+    )
+    non_retryable_errors = (
+        smtplib.SMTPAuthenticationError,
+        smtplib.SMTPRecipientsRefused,
+        smtplib.SMTPSenderRefused,
+        ValueError,
+    )
+
+    last_exc: Exception | None = None
+    for idx, cfg in enumerate(attempt_plan, start=1):
+        try:
+            conn = (
+                None
+                if cfg is None
+                else get_connection(
+                    host=primary_host,
+                    port=cfg['port'],
+                    use_ssl=cfg['use_ssl'],
+                    use_tls=cfg['use_tls'],
+                    timeout=timeout_val,
+                    fail_silently=False,
+                )
+            )
+            sent_count = send_mail(
+                subject=subject,
+                message=text_body,
+                from_email=from_email,
+                recipient_list=[recipient],
+                connection=conn,
+                fail_silently=False,
+                html_message=html_body,
+            )
+            if sent_count >= 1:
+                return
+            last_exc = PasswordResetEmailDeliveryError(
+                'Unable to send verification email at this time. Please try again later.'
+            )
+        except non_retryable_errors:
+            raise
+        except transient_errors as exc:
+            last_exc = exc
+            if idx < len(attempt_plan):
+                logger.warning(
+                    'Transient SMTP error on attempt %d (%s); retrying.',
+                    idx,
+                    exc.__class__.__name__,
+                )
+                time.sleep(0.25 * idx)
+            else:
+                raise
+
+    if last_exc is not None:
+        raise last_exc
 
 
 def revoke_all_user_refresh_tokens(user: User) -> int:
@@ -243,11 +298,9 @@ def revoke_all_user_refresh_tokens(user: User) -> int:
 
 def request_password_reset_otp(email: str) -> dict:
     """
-    Generates a secure hashed 6-digit OTP and dispatches it via configured Django SMTP
-    while enforcing resend cooldown, hourly caps, and anti-enumeration guarantees.
+    Verifies that the provided email belongs to an active registered account, then generates
+    a secure hashed 6-digit OTP and dispatches it via Django SMTP while enforcing cooldowns.
     """
-    _ensure_smtp_configured()
-
     normalized_email = _normalize_email(email)
     email_digest = _email_digest(normalized_email)
     now = timezone.now()
@@ -257,16 +310,15 @@ def request_password_reset_otp(email: str) -> dict:
     max_per_hour = _get_max_requests_per_hour()
 
     try:
-        user = User.objects.filter(email__iexact=normalized_email, is_active=True).first()
+        user = User.objects.filter(email__iexact=normalized_email).first()
         if user is None:
-            _enforce_unknown_email_request_limits(email_digest, now.timestamp(), cooldown, max_per_hour)
-            # Constant-time style work so unknown emails mirror registered-user hashing cost
-            make_password(secrets.token_hex(4))
-            return {
-                'message': 'If an account exists for this email address, a 6-digit verification code has been sent.',
-                'cooldownSeconds': cooldown,
-                'expiresInMinutes': expiry_minutes,
-            }
+            raise NotFoundError('No account found with this email address.')
+        if not user.is_active:
+            raise PasswordResetVerificationError(
+                'This account has been disabled. Please contact support.'
+            )
+
+        _ensure_smtp_configured()
 
         recent_otps = PasswordResetOTP.objects.filter(
             user=user,
@@ -331,7 +383,7 @@ def request_password_reset_otp(email: str) -> dict:
 
     cache.delete(f'cp:pwd_reset:verify:{email_digest}')
     return {
-        'message': 'If an account exists for this email address, a 6-digit verification code has been sent.',
+        'message': 'A 6-digit verification code has been sent to your email address.',
         'cooldownSeconds': cooldown,
         'expiresInMinutes': expiry_minutes,
     }
@@ -343,10 +395,8 @@ def verify_password_reset_otp(email: str, raw_otp: str) -> dict:
     maximum attempts, and single-use replay protection.
     """
     normalized_email = _normalize_email(email)
-    email_digest = _email_digest(normalized_email)
     candidate_otp = (raw_otp or '').strip()
     now = timezone.now()
-    max_attempts = _get_max_attempts()
 
     error_to_raise = None
     result_payload = None
@@ -354,9 +404,7 @@ def verify_password_reset_otp(email: str, raw_otp: str) -> dict:
     try:
         user = User.objects.filter(email__iexact=normalized_email, is_active=True).first()
         if user is None:
-            check_password(candidate_otp, make_password(secrets.token_hex(4)))
-            _record_unknown_email_failed_attempt(email_digest, now.timestamp(), max_attempts)
-            raise PasswordResetVerificationError('Invalid or expired verification code.')
+            raise NotFoundError('No account found with this email address.')
 
         with transaction.atomic():
             latest_record = (

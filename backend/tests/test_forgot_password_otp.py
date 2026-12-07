@@ -1,6 +1,7 @@
 import logging
 import re
 from datetime import timedelta
+import smtplib
 from unittest.mock import patch
 import pytest
 from django.contrib.auth import get_user_model
@@ -80,28 +81,36 @@ class TestForgotPasswordEmailOTP:
         expiry_delta = record.expires_at - record.created_at
         assert timedelta(minutes=5) <= expiry_delta <= timedelta(minutes=10)
 
-    def test_anti_email_enumeration_uniform_request_and_verify_behavior(self, api, active_user):
-        # 1. Request OTP for unknown email -> uniform 200, no email sent
+    def test_unregistered_and_inactive_emails_rejected_without_sending_otp(self, api, active_user, db):
+        # 1. Non-existent email returns 404 and sends zero emails / creates zero OTPs
         unknown_res = api.post(REQUEST_OTP_URL, {'email': 'nobody@example.com'}, format='json')
+        assert unknown_res.status_code == 404
+        assert unknown_res.data['error'] is True
+        assert 'No account found with this email address' in unknown_res.data['message']
+        assert len(mail.outbox) == 0
+        assert PasswordResetOTP.objects.count() == 0
+
+        # 2. Verify OTP for unregistered email also returns 404
+        verify_unknown = api.post(VERIFY_OTP_URL, {'email': 'nobody@example.com', 'otp': '000000'}, format='json')
+        assert verify_unknown.status_code == 404
+        assert 'No account found with this email address' in verify_unknown.data['message']
+
+        # 3. Inactive account is rejected cleanly without sending OTP
+        inactive_user = User.objects.create_user(
+            email='disabled@crimsonpulse.io',
+            password='ValidPassword123!',
+            name='Disabled User',
+            is_active=False,
+        )
+        inactive_res = api.post(REQUEST_OTP_URL, {'email': inactive_user.email}, format='json')
+        assert inactive_res.status_code == 400
+        assert 'disabled' in inactive_res.data['message'].lower()
+        assert len(mail.outbox) == 0
+
+        # 4. Registered active email succeeds and dispatches OTP
         known_res = api.post(REQUEST_OTP_URL, {'email': active_user.email}, format='json')
-
-        assert unknown_res.status_code == 200
         assert known_res.status_code == 200
-        assert unknown_res.data['message'] == known_res.data['message']
-        assert len(mail.outbox) == 1  # Only for active_user
-
-        # 2. Immediate second request -> identical 429 cooldown for BOTH unknown and known emails
-        unknown_cd = api.post(REQUEST_OTP_URL, {'email': 'nobody@example.com'}, format='json')
-        known_cd = api.post(REQUEST_OTP_URL, {'email': active_user.email}, format='json')
-        assert unknown_cd.status_code == 429
-        assert known_cd.status_code == 429
-
-        # 3. Invalid OTP verify -> identical 400 error message for unknown and known emails
-        bad_unknown = api.post(VERIFY_OTP_URL, {'email': 'nobody@example.com', 'otp': '000000'}, format='json')
-        bad_known = api.post(VERIFY_OTP_URL, {'email': active_user.email, 'otp': '000000'}, format='json')
-        assert bad_unknown.status_code == 400
-        assert bad_known.status_code == 400
-        assert bad_unknown.data['message'] == bad_known.data['message']
+        assert len(mail.outbox) == 1
 
     def test_otp_expiry_rejected(self, api, active_user):
         req_res = api.post(REQUEST_OTP_URL, {'email': active_user.email}, format='json')
@@ -309,7 +318,7 @@ class TestForgotPasswordEmailOTP:
         stale_refresh_res = api.post(REFRESH_URL, {'refresh': old_refresh}, format='json')
         assert stale_refresh_res.status_code == 401
 
-    def test_missing_smtp_credentials_fails_uniformly_without_exposing_secrets(self, api, active_user, settings, caplog):
+    def test_missing_smtp_credentials_returns_503_without_exposing_secrets(self, api, active_user, settings, caplog):
         settings.EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
         settings.EMAIL_HOST_USER = ''
         settings.EMAIL_HOST_PASSWORD = ''
@@ -318,8 +327,7 @@ class TestForgotPasswordEmailOTP:
         res_unknown = api.post(REQUEST_OTP_URL, {'email': 'other@example.com'}, format='json')
 
         assert res_known.status_code == 503
-        assert res_unknown.status_code == 503
-        assert res_known.data['message'] == res_unknown.data['message']
+        assert res_unknown.status_code == 404
         assert 'EMAIL_HOST_PASSWORD' not in str(res_known.data)
         assert 'EMAIL_HOST_USER' not in str(res_known.data)
         assert PasswordResetOTP.objects.filter(user=active_user).count() == 0
@@ -397,4 +405,50 @@ class TestForgotPasswordEmailOTP:
 
         assert res.status_code == 200
         assert mock_send.call_count == 1
+
+    def test_transient_smtp_connection_refused_retries_with_gmail_port_fallback(self, api, active_user, settings):
+        settings.EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
+        settings.EMAIL_HOST = 'smtp.gmail.com'
+        settings.EMAIL_PORT = 465
+        settings.EMAIL_USE_SSL = True
+        settings.EMAIL_USE_TLS = False
+        settings.EMAIL_HOST_USER = 'crimsonpulseai.team@gmail.com'
+        settings.EMAIL_HOST_PASSWORD = 'app-password-placeholder'
+
+        with (
+            patch('apps.accounts.services.time.sleep') as mock_sleep,
+            patch(
+                'apps.accounts.services.send_mail',
+                side_effect=[ConnectionRefusedError(61, 'Connection refused'), 1],
+            ) as mock_send,
+        ):
+            res = api.post(REQUEST_OTP_URL, {'email': active_user.email}, format='json')
+
+        assert res.status_code == 200
+        assert mock_send.call_count == 2
+        assert mock_sleep.call_count == 1
+        fallback_conn = mock_send.call_args_list[1].kwargs['connection']
+        assert fallback_conn.port == 587
+        assert fallback_conn.use_tls is True
+        assert fallback_conn.use_ssl is False
+
+    def test_smtp_auth_error_does_not_retry_and_cleans_up_otp(self, api, active_user, settings):
+        settings.EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
+        settings.EMAIL_HOST = 'smtp.gmail.com'
+        settings.EMAIL_PORT = 465
+        settings.EMAIL_USE_SSL = True
+        settings.EMAIL_USE_TLS = False
+        settings.EMAIL_HOST_USER = 'crimsonpulseai.team@gmail.com'
+        settings.EMAIL_HOST_PASSWORD = 'wrong-password'
+
+        with patch(
+            'apps.accounts.services.send_mail',
+            side_effect=smtplib.SMTPAuthenticationError(535, b'Username and Password not accepted'),
+        ) as mock_send:
+            res = api.post(REQUEST_OTP_URL, {'email': active_user.email}, format='json')
+
+        assert res.status_code == 503
+        assert mock_send.call_count == 1
+        assert PasswordResetOTP.objects.filter(user=active_user).count() == 0
+
 
